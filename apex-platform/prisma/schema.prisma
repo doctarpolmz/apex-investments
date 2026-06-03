@@ -1,0 +1,1140 @@
+// Apex Investment Syndicate Platform — Prisma Schema
+// PostgreSQL (Supabase) + SQLite (offline)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// AUTHENTICATION & ACCESS CONTROL
+// ============================================================
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  passwordHash      String?
+  fullName          String
+  phone             String?
+  avatarUrl         String?
+  roleId            String
+  role              Role      @relation(fields: [roleId], references: [id])
+  memberId          String?   @unique
+  member            Member?   @relation(fields: [memberId], references: [id])
+  isActive          Boolean   @default(true)
+  isVerified        Boolean   @default(false)
+  mfaEnabled        Boolean   @default(false)
+  mfaSecret         String?
+  lastLoginAt       DateTime?
+  lastLoginIp       String?
+  deviceFingerprint String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sessions          Session[]
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  votescast         Vote[]
+  documents         Document[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String       @id @default(uuid())
+  name        String       @unique
+  description String?
+  level       Int          @default(0)
+  createdAt   DateTime     @default(now())
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  module      String
+  action      String
+  description String?
+
+  rolePermissions RolePermission[]
+
+  @@unique([module, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  token        String   @unique
+  deviceInfo   String?
+  ipAddress    String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  revokedAt    DateTime?
+
+  @@map("sessions")
+}
+
+// ============================================================
+// MEMBER MANAGEMENT
+// ============================================================
+
+model Member {
+  id                    String          @id @default(uuid())
+  memberNumber          String          @unique
+  fullName              String
+  email                 String          @unique
+  phone                 String?
+  whatsapp              String?
+  dateOfBirth           DateTime?
+  nationality           String          @default("Ugandan")
+  nin                   String?         // National ID Number
+  tin                   String?         // Tax ID Number
+  passportNumber        String?
+  occupation            String?
+  employer              String?
+  address               String?
+  district              String?
+  lc1Area               String?
+  memberCategory        MemberCategory  @default(ACTIVE)
+  status                MemberStatus    @default(PROBATIONARY)
+  joinDate              DateTime        @default(now())
+  probationEndDate      DateTime?
+  goodStanding          Boolean         @default(false)
+  votingRightsActive    Boolean         @default(false)
+  canHoldOffice         Boolean         @default(false)
+  sponsorId             String?
+  sponsor               Member?         @relation("MemberSponsor", fields: [sponsorId], references: [id])
+  sponsoredMembers      Member[]        @relation("MemberSponsor")
+  seconderId            String?
+  seconder              Member?         @relation("MemberSeconder", fields: [seconderId], references: [id])
+  secondedMembers       Member[]        @relation("MemberSeconder")
+  notes                 String?
+  exitDate              DateTime?
+  exitReason            String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  user                  User?
+  kyc                   MemberKyc?
+  contributions         Contribution[]
+  penalties             Penalty[]
+  units                 UnitHolding[]
+  attendanceRecords     AttendanceRecord[]
+  nominations           CandidateNomination[] @relation("NominatedMember")
+  nominatedBy           CandidateNomination[] @relation("Nominator")
+  withdrawalRequest     WithdrawalRequest?
+  shareTransfersSent    ShareTransfer[] @relation("TransferFrom")
+  shareTransfersReceived ShareTransfer[] @relation("TransferTo")
+  disciplinaryCases     DisciplinaryCase[]
+  conflictDeclarations  ConflictDeclaration[]
+  investmentProposals   InvestmentProposal[]
+  dividendPayments      DividendPayment[]
+
+  @@map("members")
+}
+
+enum MemberCategory {
+  FOUNDING
+  ACTIVE
+  PROBATIONARY
+  HONORARY
+  SUSPENDED
+  EXPELLED
+  WITHDRAWN
+}
+
+enum MemberStatus {
+  APPLICANT
+  UNDER_REVIEW
+  PROBATIONARY
+  ACTIVE
+  SUSPENDED
+  EXPELLED
+  WITHDRAWN
+  DECEASED
+}
+
+model MemberKyc {
+  id                 String      @id @default(uuid())
+  memberId           String      @unique
+  member             Member      @relation(fields: [memberId], references: [id])
+  ninDocumentUrl     String?
+  passportUrl        String?
+  tinDocumentUrl     String?
+  lc1LetterUrl       String?
+  photoUrl           String?
+  signedAgreementUrl String?
+  constitutionAckUrl String?
+  kycFormUrl         String?
+  kycStatus          KycStatus   @default(PENDING)
+  verifiedBy         String?
+  verifiedAt         DateTime?
+  notes              String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@map("member_kyc")
+}
+
+enum KycStatus {
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+// ============================================================
+// GOVERNANCE
+// ============================================================
+
+model Committee {
+  id           String          @id @default(uuid())
+  name         String
+  type         CommitteeType
+  description  String?
+  isActive     Boolean         @default(true)
+  mandateStart DateTime?
+  mandateEnd   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  members      CommitteeMembership[]
+  meetings     Meeting[]
+
+  @@map("committees")
+}
+
+enum CommitteeType {
+  EXECUTIVE
+  INVESTMENT
+  AUDIT_FINANCE
+  MEMBERSHIP_ADMISSIONS
+  DISCIPLINARY
+  AD_HOC
+}
+
+model CommitteeMembership {
+  id          String    @id @default(uuid())
+  committeeId String
+  committee   Committee @relation(fields: [committeeId], references: [id])
+  memberId    String
+  position    String?
+  isActive    Boolean   @default(true)
+  startDate   DateTime  @default(now())
+  endDate     DateTime?
+
+  @@map("committee_memberships")
+}
+
+model Resolution {
+  id           String           @id @default(uuid())
+  title        String
+  description  String
+  type         ResolutionType
+  status       ResolutionStatus @default(DRAFT)
+  meetingId    String?
+  meeting      Meeting?         @relation(fields: [meetingId], references: [id])
+  proposedBy   String?
+  secondedBy   String?
+  votesFor     Int              @default(0)
+  votesAgainst Int              @default(0)
+  votesAbstain Int              @default(0)
+  result       String?
+  effectiveDate DateTime?
+  notes        String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@map("resolutions")
+}
+
+enum ResolutionType {
+  ADMINISTRATIVE
+  FINANCIAL
+  INVESTMENT
+  MEMBERSHIP
+  CONSTITUTIONAL
+  DISCIPLINARY
+  DISSOLUTION
+}
+
+enum ResolutionStatus {
+  DRAFT
+  PROPOSED
+  VOTED
+  PASSED
+  FAILED
+  WITHDRAWN
+  IMPLEMENTED
+}
+
+// ============================================================
+// MEETINGS
+// ============================================================
+
+model Meeting {
+  id              String        @id @default(uuid())
+  title           String
+  type            MeetingType
+  status          MeetingStatus @default(SCHEDULED)
+  scheduledDate   DateTime
+  actualStartTime DateTime?
+  actualEndTime   DateTime?
+  venue           String?
+  virtualLink     String?
+  isHybrid        Boolean       @default(false)
+  committeeId     String?
+  committee       Committee?    @relation(fields: [committeeId], references: [id])
+  agendaItems     AgendaItem[]
+  minutesUrl      String?
+  minutesContent  String?
+  quorumAchieved  Boolean?
+  quorumCount     Int?
+  quorumPercent   Float?
+  noticeUrl       String?
+  createdBy       String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  attendance      AttendanceRecord[]
+  resolutions     Resolution[]
+  elections       Election[]
+
+  @@map("meetings")
+}
+
+enum MeetingType {
+  MONTHLY_GENERAL
+  AGM
+  SGM
+  EXECUTIVE
+  COMMITTEE
+  EMERGENCY
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  POSTPONED
+}
+
+model AgendaItem {
+  id          String    @id @default(uuid())
+  meetingId   String
+  meeting     Meeting   @relation(fields: [meetingId], references: [id])
+  order       Int
+  title       String
+  description String?
+  presenter   String?
+  duration    Int?      // minutes
+  status      String    @default("PENDING")
+  notes       String?
+  actionItems ActionItem[]
+  createdAt   DateTime  @default(now())
+
+  @@map("agendas")
+}
+
+model ActionItem {
+  id           String      @id @default(uuid())
+  agendaItemId String
+  agendaItem   AgendaItem  @relation(fields: [agendaItemId], references: [id])
+  title        String
+  description  String?
+  assignedTo   String?
+  dueDate      DateTime?
+  status       String      @default("PENDING")
+  completedAt  DateTime?
+  notes        String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("action_items")
+}
+
+model AttendanceRecord {
+  id           String           @id @default(uuid())
+  meetingId    String
+  meeting      Meeting          @relation(fields: [meetingId], references: [id])
+  memberId     String
+  member       Member           @relation(fields: [memberId], references: [id])
+  status       AttendanceStatus @default(PRESENT)
+  joinTime     DateTime?
+  leaveTime    DateTime?
+  isProxy      Boolean          @default(false)
+  proxyFor     String?
+  notes        String?
+  createdAt    DateTime         @default(now())
+
+  @@unique([meetingId, memberId])
+  @@map("attendance")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT_EXCUSED
+  ABSENT_UNEXCUSED
+  PROXY
+  VIRTUAL
+}
+
+// ============================================================
+// ELECTIONS & VOTING
+// ============================================================
+
+model Election {
+  id                String         @id @default(uuid())
+  title             String
+  type              ElectionType
+  status            ElectionStatus @default(DRAFT)
+  meetingId         String?
+  meeting           Meeting?       @relation(fields: [meetingId], references: [id])
+  description       String?
+  nominationStart   DateTime?
+  nominationEnd     DateTime?
+  votingStart       DateTime?
+  votingEnd         DateTime?
+  votingMethod      VotingMethod   @default(SECRET_BALLOT)
+  quorumRequired    Float?
+  isAnonymous       Boolean        @default(true)
+  allowProxy        Boolean        @default(false)
+  electoralOfficer  String?
+  observerIds       String[]
+  totalVotesCast    Int            @default(0)
+  quorumMet         Boolean?
+  result            String?
+  tieBreakUsed      Boolean        @default(false)
+  createdBy         String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  candidates        CandidateNomination[]
+  votes             Vote[]
+  positions         ElectionPosition[]
+
+  @@map("elections")
+}
+
+enum ElectionType {
+  EXECUTIVE_ELECTION
+  CONSTITUTIONAL_AMENDMENT
+  INVESTMENT_APPROVAL
+  MEMBER_ADMISSION
+  DISCIPLINARY_VOTE
+  GENERAL_POLL
+  DISSOLUTION_VOTE
+}
+
+enum ElectionStatus {
+  DRAFT
+  NOMINATIONS_OPEN
+  NOMINATIONS_CLOSED
+  VOTING_OPEN
+  VOTING_CLOSED
+  COUNTING
+  RESULTS_DECLARED
+  APPEALED
+  CANCELLED
+}
+
+enum VotingMethod {
+  SECRET_BALLOT
+  SHOW_OF_HANDS
+  UNITIZED
+  PROXY
+  DIGITAL
+}
+
+model ElectionPosition {
+  id          String   @id @default(uuid())
+  electionId  String
+  election    Election @relation(fields: [electionId], references: [id])
+  title       String
+  description String?
+  maxWinners  Int      @default(1)
+
+  candidates  CandidateNomination[]
+  votes       Vote[]
+
+  @@map("election_positions")
+}
+
+model CandidateNomination {
+  id             String           @id @default(uuid())
+  electionId     String
+  election       Election         @relation(fields: [electionId], references: [id])
+  positionId     String?
+  position       ElectionPosition? @relation(fields: [positionId], references: [id])
+  memberId       String
+  member         Member           @relation("NominatedMember", fields: [memberId], references: [id])
+  nominatorId    String?
+  nominator      Member?          @relation("Nominator", fields: [nominatorId], references: [id])
+  manifesto      String?
+  manifestoUrl   String?
+  photoUrl       String?
+  status         NominationStatus @default(PENDING)
+  votesReceived  Int              @default(0)
+  isWinner       Boolean          @default(false)
+  rank           Int?
+  submittedAt    DateTime         @default(now())
+  reviewedAt     DateTime?
+  reviewedBy     String?
+  rejectionReason String?
+
+  @@map("candidates")
+}
+
+enum NominationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+model Vote {
+  id           String           @id @default(uuid())
+  electionId   String
+  election     Election         @relation(fields: [electionId], references: [id])
+  positionId   String?
+  position     ElectionPosition? @relation(fields: [positionId], references: [id])
+  voterId      String
+  voter        User             @relation(fields: [voterId], references: [id])
+  candidateId  String?
+  choice       String?          // for polls
+  votingWeight Float            @default(1.0)
+  isProxy      Boolean          @default(false)
+  proxyFor     String?
+  encryptedBallot String?
+  ipAddress    String?
+  deviceInfo   String?
+  castedAt     DateTime         @default(now())
+
+  @@unique([electionId, positionId, voterId])
+  @@map("votes")
+}
+
+// ============================================================
+// FINANCIAL MANAGEMENT
+// ============================================================
+
+model Contribution {
+  id              String             @id @default(uuid())
+  memberId        String
+  member          Member             @relation(fields: [memberId], references: [id])
+  type            ContributionType
+  amount          Decimal            @db.Decimal(15, 2)
+  currency        String             @default("UGX")
+  period          String?            // "YYYY-MM" for monthly
+  paymentDate     DateTime?
+  dueDate         DateTime?
+  status          PaymentStatus      @default(PENDING)
+  paymentMethod   String?
+  reference       String?
+  bankRef         String?
+  receiptUrl      String?
+  notes           String?
+  verifiedBy      String?
+  verifiedAt      DateTime?
+  unitsAllocated  Float?
+  unitValueAtTime Decimal?           @db.Decimal(15, 4)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  transaction     Transaction?
+
+  @@map("contributions")
+}
+
+enum ContributionType {
+  MONTHLY
+  REGISTRATION_FEE
+  TOPUP
+  PENALTY_PAYMENT
+  REINVESTMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  REVERSED
+  PARTIAL
+}
+
+model Penalty {
+  id          String        @id @default(uuid())
+  memberId    String
+  member      Member        @relation(fields: [memberId], references: [id])
+  type        PenaltyType
+  amount      Decimal       @db.Decimal(15, 2)
+  currency    String        @default("UGX")
+  reason      String
+  period      String?
+  status      PenaltyStatus @default(OUTSTANDING)
+  paidAt      DateTime?
+  paidAmount  Decimal?      @db.Decimal(15, 2)
+  waivedBy    String?
+  waivedAt    DateTime?
+  waiveReason String?
+  dueDate     DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@map("penalties")
+}
+
+enum PenaltyType {
+  LATE_PAYMENT
+  MISSED_MEETING
+  CONDUCT_VIOLATION
+  ADMINISTRATIVE
+}
+
+enum PenaltyStatus {
+  OUTSTANDING
+  PAID
+  WAIVED
+  DISPUTED
+}
+
+model Transaction {
+  id               String          @id @default(uuid())
+  reference        String          @unique
+  type             TransactionType
+  category         String?
+  description      String
+  amount           Decimal         @db.Decimal(15, 2)
+  currency         String          @default("UGX")
+  direction        String          // DEBIT or CREDIT
+  accountId        String?
+  bankAccount      BankAccount?    @relation(fields: [accountId], references: [id])
+  contributionId   String?         @unique
+  contribution     Contribution?   @relation(fields: [contributionId], references: [id])
+  approvedBy       String?
+  approvedAt       DateTime?
+  status           String          @default("PENDING")
+  balanceBefore    Decimal?        @db.Decimal(15, 2)
+  balanceAfter     Decimal?        @db.Decimal(15, 2)
+  receiptUrl       String?
+  notes            String?
+  createdBy        String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@map("transactions")
+}
+
+enum TransactionType {
+  CONTRIBUTION
+  REGISTRATION_FEE
+  PENALTY
+  DIVIDEND
+  INVESTMENT_OUTFLOW
+  INVESTMENT_RETURN
+  EXPENSE
+  PETTY_CASH
+  TRANSFER
+  BANK_CHARGE
+  INTEREST
+}
+
+model BankAccount {
+  id            String    @id @default(uuid())
+  accountName   String
+  accountNumber String
+  bankName      String
+  branch        String?
+  currency      String    @default("UGX")
+  isActive      Boolean   @default(true)
+  isPrimary     Boolean   @default(false)
+  balance       Decimal   @default(0) @db.Decimal(15, 2)
+  lastSyncDate  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  transactions  Transaction[]
+
+  @@map("bank_accounts")
+}
+
+model NavRecord {
+  id                    String   @id @default(uuid())
+  recordDate            DateTime
+  quarter               String   // "YYYY-Q1"
+  totalBankBalance      Decimal  @db.Decimal(15, 2)
+  sovereignBondValue    Decimal  @default(0) @db.Decimal(15, 2)
+  propertyValue         Decimal  @default(0) @db.Decimal(15, 2)
+  otherAssetValue       Decimal  @default(0) @db.Decimal(15, 2)
+  totalLiabilities      Decimal  @default(0) @db.Decimal(15, 2)
+  totalNav              Decimal  @db.Decimal(15, 2)
+  totalUnitsIssued      Float
+  unitValue             Decimal  @db.Decimal(15, 4)
+  calculatedBy          String?
+  reviewedBy            String?
+  notes                 String?
+  createdAt             DateTime @default(now())
+
+  @@map("nav_records")
+}
+
+model UnitHolding {
+  id              String   @id @default(uuid())
+  memberId        String
+  member          Member   @relation(fields: [memberId], references: [id])
+  units           Float    @default(0)
+  acquisitionDate DateTime @default(now())
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("units")
+}
+
+model Dividend {
+  id              String   @id @default(uuid())
+  financialYear   Int
+  declaredDate    DateTime
+  totalNetProfit  Decimal  @db.Decimal(15, 2)
+  reinvestAmount  Decimal  @db.Decimal(15, 2)
+  distributedAmount Decimal @db.Decimal(15, 2)
+  perUnitAmount   Decimal  @db.Decimal(15, 4)
+  status          String   @default("DECLARED")
+  approvedBy      String?
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  payments        DividendPayment[]
+
+  @@map("dividends")
+}
+
+model DividendPayment {
+  id          String   @id @default(uuid())
+  dividendId  String
+  dividend    Dividend @relation(fields: [dividendId], references: [id])
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [id])
+  units       Float
+  amount      Decimal  @db.Decimal(15, 2)
+  status      String   @default("PENDING")
+  paidAt      DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@map("dividend_payments")
+}
+
+model WithdrawalRequest {
+  id               String   @id @default(uuid())
+  memberId         String   @unique
+  member           Member   @relation(fields: [memberId], references: [id])
+  noticeDate       DateTime @default(now())
+  noticeEndDate    DateTime // 90 days after notice
+  status           String   @default("NOTICE_PERIOD")
+  exitValuationDate DateTime?
+  totalUnits       Float?
+  unitValueAtExit  Decimal? @db.Decimal(15, 4)
+  totalAmount      Decimal? @db.Decimal(15, 2)
+  deductions       Decimal? @db.Decimal(15, 2)
+  netPayable       Decimal? @db.Decimal(15, 2)
+  installment1     Decimal? @db.Decimal(15, 2)
+  installment1Date DateTime?
+  installment1Paid Boolean  @default(false)
+  installment2     Decimal? @db.Decimal(15, 2)
+  installment2Date DateTime?
+  installment2Paid Boolean  @default(false)
+  installment3     Decimal? @db.Decimal(15, 2)
+  installment3Date DateTime?
+  installment3Paid Boolean  @default(false)
+  reason           String?
+  approvedBy       String?
+  approvedAt       DateTime?
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("withdrawals")
+}
+
+model ShareTransfer {
+  id           String   @id @default(uuid())
+  fromMemberId String
+  fromMember   Member   @relation("TransferFrom", fields: [fromMemberId], references: [id])
+  toMemberId   String
+  toMember     Member   @relation("TransferTo", fields: [toMemberId], references: [id])
+  units        Float
+  pricePerUnit Decimal  @db.Decimal(15, 4)
+  totalAmount  Decimal  @db.Decimal(15, 2)
+  isExternal   Boolean  @default(false)
+  status       String   @default("PENDING")
+  processingFee Decimal @default(20000) @db.Decimal(15, 2)
+  approvedBy   String?
+  approvedAt   DateTime?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("share_transfers")
+}
+
+// ============================================================
+// INVESTMENTS
+// ============================================================
+
+model InvestmentProposal {
+  id                  String           @id @default(uuid())
+  proposalNumber      String           @unique
+  title               String
+  category            InvestmentCategory
+  proposedBy          String
+  member              Member           @relation(fields: [proposedBy], references: [id])
+  targetAsset         String
+  location            String?
+  description         String
+  capitalRequired     Decimal          @db.Decimal(15, 2)
+  acquisitionCosts    Decimal?         @db.Decimal(15, 2)
+  projectedROI        Float?
+  payoutFrequency     String?
+  fundingSource       String?
+  primaryRisk         String?
+  mitigationStrategy  String?
+  liquidationDate     DateTime?
+  worstCaseScenario   String?
+  status              ProposalStatus   @default(SUBMITTED)
+  submittedAt         DateTime         @default(now())
+  screeningStatus     String?
+  screeningNotes      String?
+  screenedBy          String?
+  screenedAt          DateTime?
+  dueDiligenceId      String?
+  approvedBy          String?
+  approvedAt          DateTime?
+  rejectionReason     String?
+  documents           InvestmentDocument[]
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  dueDiligence        DueDiligenceReport?
+  investment          Investment?
+
+  @@map("investment_proposals")
+}
+
+enum InvestmentCategory {
+  TREASURY_BOND
+  TREASURY_BILL
+  FIXED_DEPOSIT
+  REAL_ESTATE_URBAN
+  REAL_ESTATE_PERI_URBAN
+  AGRICULTURAL_PROPERTY
+  AGRIBUSINESS
+  PRIVATE_EQUITY
+  STARTUP_EQUITY
+  JOINT_VENTURE
+  OTHER
+}
+
+enum ProposalStatus {
+  SUBMITTED
+  UNDER_TECHNICAL_SCREENING
+  UNDER_DUE_DILIGENCE
+  PENDING_VOTE
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  DEFERRED
+}
+
+model DueDiligenceReport {
+  id                String   @id @default(uuid())
+  proposalId        String   @unique
+  proposal          InvestmentProposal @relation(fields: [proposalId], references: [id])
+  titleVerified     Boolean  @default(false)
+  titleSearchUrl    String?
+  physicalVerified  Boolean  @default(false)
+  valuationReportUrl String?
+  valuationAmount   Decimal? @db.Decimal(15, 2)
+  legalOpinionUrl   String?
+  companySearchUrl  String?
+  financialStatementsUrl String?
+  riskScore         Int?
+  recommendation    String?
+  findings          String?
+  conductedBy       String?
+  conductedAt       DateTime?
+  reviewedBy        String?
+  status            String   @default("IN_PROGRESS")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("due_diligence_reports")
+}
+
+model Investment {
+  id                String           @id @default(uuid())
+  proposalId        String?          @unique
+  proposal          InvestmentProposal? @relation(fields: [proposalId], references: [id])
+  name              String
+  category          InvestmentCategory
+  description       String?
+  acquisitionDate   DateTime
+  acquisitionCost   Decimal          @db.Decimal(15, 2)
+  currentValue      Decimal?         @db.Decimal(15, 2)
+  lastValuationDate DateTime?
+  status            InvestmentStatus @default(ACTIVE)
+  navAllocation     Float?           // % of NAV
+  actualROI         Float?
+  totalReturn       Decimal?         @db.Decimal(15, 2)
+  exitDate          DateTime?
+  exitValue         Decimal?         @db.Decimal(15, 2)
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  documents         InvestmentDocument[]
+  returns           InvestmentReturn[]
+
+  @@map("investments")
+}
+
+enum InvestmentStatus {
+  ACTIVE
+  UNDER_REVIEW
+  DIVESTED
+  IMPAIRED
+  MATURED
+}
+
+model InvestmentReturn {
+  id           String   @id @default(uuid())
+  investmentId String
+  investment   Investment @relation(fields: [investmentId], references: [id])
+  returnDate   DateTime
+  amount       Decimal  @db.Decimal(15, 2)
+  type         String   // INTEREST, RENTAL, DIVIDEND, CAPITAL_GAIN
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  @@map("investment_returns")
+}
+
+model InvestmentDocument {
+  id           String   @id @default(uuid())
+  proposalId   String?
+  proposal     InvestmentProposal? @relation(fields: [proposalId], references: [id])
+  investmentId String?
+  investment   Investment? @relation(fields: [investmentId], references: [id])
+  type         String
+  name         String
+  url          String
+  uploadedBy   String?
+  uploadedAt   DateTime @default(now())
+
+  @@map("investment_documents")
+}
+
+// ============================================================
+// COMPLIANCE & ETHICS
+// ============================================================
+
+model ConflictDeclaration {
+  id           String   @id @default(uuid())
+  memberId     String
+  member       Member   @relation(fields: [memberId], references: [id])
+  matter       String
+  description  String
+  relationship String?
+  declaredAt   DateTime @default(now())
+  meetingId    String?
+  status       String   @default("DECLARED")
+  resolution   String?
+  reviewedBy   String?
+  notes        String?
+
+  @@map("conflicts")
+}
+
+model DisciplinaryCase {
+  id             String   @id @default(uuid())
+  caseNumber     String   @unique
+  memberId       String
+  member         Member   @relation(fields: [memberId], references: [id])
+  complainantId  String?
+  allegation     String
+  details        String?
+  status         String   @default("COMPLAINT_RECEIVED")
+  hearingDate    DateTime?
+  determination  String?
+  sanction       String?
+  appealDeadline DateTime?
+  appealFiled    Boolean  @default(false)
+  appealStatus   String?
+  appealOutcome  String?
+  closedAt       DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("disciplinary_cases")
+}
+
+// ============================================================
+// DOCUMENTS
+// ============================================================
+
+model Document {
+  id          String       @id @default(uuid())
+  name        String
+  type        DocumentType
+  category    String?
+  description String?
+  fileUrl     String
+  fileSize    Int?
+  mimeType    String?
+  version     Int          @default(1)
+  parentId    String?
+  parent      Document?    @relation("DocumentVersions", fields: [parentId], references: [id])
+  versions    Document[]   @relation("DocumentVersions")
+  isPublic    Boolean      @default(false)
+  tags        String[]
+  uploadedBy  String?
+  uploader    User?        @relation(fields: [uploadedBy], references: [id])
+  approvedBy  String?
+  approvedAt  DateTime?
+  status      String       @default("ACTIVE")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("documents")
+}
+
+enum DocumentType {
+  CONSTITUTION
+  MINUTES
+  FINANCIAL_STATEMENT
+  AUDIT_REPORT
+  KYC
+  CONTRACT
+  SHARE_CERTIFICATE
+  INVESTMENT_REPORT
+  AGM_DOCUMENT
+  LEGAL
+  POLICY
+  CORRESPONDENCE
+  OTHER
+}
+
+// ============================================================
+// AUDIT & SECURITY
+// ============================================================
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  module     String
+  entityType String?
+  entityId   String?
+  oldValues  Json?
+  newValues  Json?
+  ipAddress  String?
+  deviceInfo String?
+  timestamp  DateTime @default(now())
+  hash       String?  // tamper detection
+
+  @@map("audit_logs")
+}
+
+// ============================================================
+// NOTIFICATIONS
+// ============================================================
+
+model Notification {
+  id          String             @id @default(uuid())
+  userId      String
+  user        User               @relation(fields: [userId], references: [id])
+  type        NotificationType
+  title       String
+  message     String
+  data        Json?
+  isRead      Boolean            @default(false)
+  readAt      DateTime?
+  channels    String[]           // EMAIL, SMS, PUSH, WHATSAPP
+  sentAt      DateTime?
+  createdAt   DateTime           @default(now())
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  CONTRIBUTION_REMINDER
+  CONTRIBUTION_CONFIRMED
+  PENALTY_ALERT
+  MEETING_NOTICE
+  ELECTION_OPEN
+  ELECTION_RESULTS
+  INVESTMENT_VOTE
+  MEMBER_ADMITTED
+  DIVIDEND_DECLARED
+  SYSTEM_ALERT
+  GOVERNANCE_NOTICE
+}
+
+// ============================================================
+// SYNC
+// ============================================================
+
+model SyncLog {
+  id          String   @id @default(uuid())
+  deviceId    String
+  userId      String?
+  syncType    String   // PUSH or PULL
+  status      String   @default("PENDING")
+  recordCount Int      @default(0)
+  errorCount  Int      @default(0)
+  conflicts   Int      @default(0)
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  errorLog    String?
+
+  @@map("sync_logs")
+}
+
+model OfflineQueue {
+  id          String   @id @default(uuid())
+  deviceId    String
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String?
+  payload     Json
+  status      String   @default("PENDING")
+  attempts    Int      @default(0)
+  error       String?
+  createdAt   DateTime @default(now())
+  processedAt DateTime?
+
+  @@map("offline_queue")
+}
