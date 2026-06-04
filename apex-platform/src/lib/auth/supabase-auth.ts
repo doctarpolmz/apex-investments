@@ -5,23 +5,13 @@
  */
 
 import { supabase } from '@/lib/supabase/client';
-import type { LoginCredentials } from '@/types';
+import type { LoginCredentials, AuthUser } from '@/types';
 
-export interface SupabaseAuthResponse {
-  user: {
-    id: string;
-    email: string;
-    fullName?: string;
-    role?: string;
-    memberId?: string | null;
-    avatarUrl?: string | null;
-    mfaEnabled?: boolean;
-    permissions: string[];
-    supabaseId?: string;
-  };
+export type SupabaseAuthResponse = {
+  user: AuthUser;
   token: string;
   error?: string;
-}
+};
 
 async function syncUserWithAppDatabase(
   supabaseUserId: string,
