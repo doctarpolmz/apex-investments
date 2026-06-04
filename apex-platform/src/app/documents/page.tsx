@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   FileText, Upload, Search, Download, Eye, FolderOpen,
   File, FileSpreadsheet, Image, Lock, Tag, Plus, Filter
@@ -8,17 +8,7 @@ import { cn } from '@/lib/utils';
 import { formatDate, formatFileSize } from '@/utils/formatters';
 import { AppLayout } from '@/components/layout/AppLayout';
 import type { Document, DocumentType } from '@/types';
-
-const MOCK_DOCUMENTS: Document[] = [
-  { id: '1', name: 'Apex Investment Syndicate Constitution v1.0', type: 'CONSTITUTION', category: 'Governance', description: 'Founding constitution of the syndicate', fileUrl: '/docs/constitution.pdf', fileSize: 245000, mimeType: 'application/pdf', version: 1, tags: ['constitution', 'founding', 'governance'], status: 'ACTIVE', uploadedBy: 'System', createdAt: '2026-01-15' },
-  { id: '2', name: 'April 2026 General Meeting Minutes', type: 'MINUTES', category: 'Meetings', description: 'Official minutes of the April 2026 monthly general meeting', fileUrl: '/docs/minutes-apr26.pdf', fileSize: 128000, mimeType: 'application/pdf', version: 1, tags: ['minutes', 'april-2026'], status: 'ACTIVE', uploadedBy: 'Secretary', createdAt: '2026-04-30' },
-  { id: '3', name: 'Q1 2026 Financial Statements', type: 'FINANCIAL_STATEMENT', category: 'Finance', description: 'Audited financials for Q1 2026', fileUrl: '/docs/q1-fin.xlsx', fileSize: 89000, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', version: 2, tags: ['financial', 'Q1-2026', 'audit'], status: 'ACTIVE', uploadedBy: 'Treasurer', createdAt: '2026-04-10' },
-  { id: '4', name: 'Namugongo Plot Title Deed', type: 'LEGAL', category: 'Investments', description: 'Certified copy of land title for Namugongo commercial plot', fileUrl: '/docs/title-deed.pdf', fileSize: 520000, mimeType: 'application/pdf', version: 1, tags: ['property', 'investment', 'legal'], status: 'ACTIVE', uploadedBy: 'Investment Officer', createdAt: '2026-03-25' },
-  { id: '5', name: 'David Kamya — Share Certificate AIS-0001', type: 'SHARE_CERTIFICATE', category: 'Members', description: 'Official unit/share certificate', fileUrl: '/docs/cert-0001.pdf', fileSize: 45000, mimeType: 'application/pdf', version: 1, tags: ['share-certificate', 'member'], status: 'ACTIVE', uploadedBy: 'Treasurer', createdAt: '2026-02-01' },
-  { id: '6', name: 'Investment Policy Statement 2026', type: 'POLICY', category: 'Governance', description: 'Board-approved investment policy and guidelines', fileUrl: '/docs/ips.pdf', fileSize: 175000, mimeType: 'application/pdf', version: 1, tags: ['policy', 'investment', 'governance'], status: 'ACTIVE', uploadedBy: 'Chairperson', createdAt: '2026-01-20' },
-  { id: '7', name: 'Audit Report FY 2025', type: 'AUDIT_REPORT', category: 'Finance', description: 'External auditor report for FY 2025', fileUrl: '/docs/audit-fy25.pdf', fileSize: 310000, mimeType: 'application/pdf', version: 1, tags: ['audit', 'FY2025'], status: 'ACTIVE', uploadedBy: 'Auditor', createdAt: '2026-03-01' },
-  { id: '8', name: 'AGM 2026 Notice & Agenda', type: 'AGM_DOCUMENT', category: 'Meetings', description: '21-day notice and agenda for 2026 AGM', fileUrl: '/docs/agm-notice.pdf', fileSize: 62000, mimeType: 'application/pdf', version: 1, tags: ['AGM', '2026', 'notice'], status: 'ACTIVE', uploadedBy: 'Secretary', createdAt: '2026-06-07' },
-];
+import { useDocuments } from '@/hooks';
 
 const DOC_TYPE_ICONS: Partial<Record<DocumentType | string, React.ElementType>> = {
   CONSTITUTION: FileText,
@@ -56,29 +46,31 @@ const MIME_ICONS: Record<string, React.ElementType> = {
   'image/png': Image,
 };
 
-const CATEGORIES = [...new Set(MOCK_DOCUMENTS.map(d => d.category))];
-const TYPES = [...new Set(MOCK_DOCUMENTS.map(d => d.type))];
+
 
 export default function DocumentsPage() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [type, setType] = useState('');
-  const [view, setView] = useState<'grid' | 'list'>('grid');
   const [uploadOpen, setUploadOpen] = useState(false);
+  const { data: documents = [], isLoading } = useDocuments();
 
-  const filtered = MOCK_DOCUMENTS.filter(d => {
+  const filtered = useMemo(() => documents.filter((d: any) => {
     const q = search.toLowerCase();
     return (
-      (!search || d.name.toLowerCase().includes(q) || d.tags.some(t => t.includes(q)) || d.category.toLowerCase().includes(q)) &&
+      (!search || d.name.toLowerCase().includes(q) || (d.tags || []).some((t: string) => t.includes(q)) || d.category.toLowerCase().includes(q)) &&
       (!category || d.category === category) &&
       (!type || d.type === type)
     );
-  });
+  }), [documents, search, category, type]);
 
-  const byCategory = CATEGORIES.reduce<Record<string, Document[]>>((acc, cat) => {
-    acc[cat] = filtered.filter(d => d.category === cat);
+  const categories = useMemo(() => [...new Set(documents.map((d: any) => d.category))], [documents]);
+  const types = useMemo(() => [...new Set(documents.map((d: any) => d.type))], [documents]);
+
+  const byCategory = useMemo(() => categories.reduce<Record<string, any[]>>((acc, cat: any) => {
+    acc[cat] = filtered.filter((d: any) => d.category === cat);
     return acc;
-  }, {});
+  }, {}), [categories, filtered]);
 
   return (
     <AppLayout>
@@ -102,10 +94,10 @@ export default function DocumentsPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Total Documents', value: MOCK_DOCUMENTS.length, color: 'text-foreground' },
-            { label: 'Categories', value: CATEGORIES.length, color: 'text-apex-gold' },
-            { label: 'Total Size', value: '1.6 MB', color: 'text-blue-500' },
-            { label: 'Latest Upload', value: 'Today', color: 'text-emerald-500' },
+            { label: 'Total Documents', value: documents.length, color: 'text-foreground' },
+            { label: 'Categories', value: categories.length, color: 'text-apex-gold' },
+            { label: 'Total Size', value: documents.reduce((sum: number, d: any) => sum + (d.file_size ?? 0), 0) > 0 ? `${(documents.reduce((sum: number, d: any) => sum + (d.file_size ?? 0), 0) / 1024 / 1024).toFixed(1)} MB` : '0 MB', color: 'text-blue-500' },
+            { label: 'Latest Upload', value: documents.length > 0 ? 'Recent' : 'None', color: 'text-emerald-500' },
           ].map(s => (
             <div key={s.label} className="apex-card p-4 text-center">
               <div className={cn('text-2xl font-bold', s.color)}>{s.value}</div>
