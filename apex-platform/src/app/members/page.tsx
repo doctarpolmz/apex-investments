@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Users, Search, Plus, Download, Upload, Filter,
@@ -8,37 +8,22 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDate, memberStatusLabel, statusColor, formatCurrency } from '@/utils/formatters';
-import { getOfflineDB } from '@/lib/offline/db';
+import { useMembers, useMemberStats } from '@/hooks';
 import type { Member } from '@/types';
 
 const PAGE_SIZE = 15;
 
 export default function MembersPage() {
-  const [members, setMembers] = useState<Member[]>([]);
-  const [filtered, setFiltered] = useState<Member[]>([]);
+  // Fetch real data from hooks
+  const { data: members = [], isLoading } = useMembers();
+  const { data: memberStats } = useMemberStats();
+  
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadMembers();
-  }, []);
-
-  const loadMembers = async () => {
-    try {
-      const db = getOfflineDB();
-      const all = await db.members.toArray();
-      setMembers(all);
-      setFiltered(all);
-    } catch {
-      setMembers([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
+  // Filter members based on search and status
+  const filtered = useMemo(() => {
     let result = members;
     if (search) {
       const q = search.toLowerCase();
@@ -52,14 +37,17 @@ export default function MembersPage() {
     if (statusFilter) {
       result = result.filter(m => m.status === statusFilter);
     }
-    setFiltered(result);
-    setPage(1);
+    return result;
   }, [search, statusFilter, members]);
+
+
 
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
 
   const statuses = ['ACTIVE', 'PROBATIONARY', 'SUSPENDED', 'WITHDRAWN', 'APPLICANT'];
+  
+  // Calculate stats from real data or use provided memberStats hook
   const stats = {
     total: members.length,
     active: members.filter(m => m.status === 'ACTIVE').length,
@@ -135,7 +123,7 @@ export default function MembersPage() {
 
       {/* Table */}
       <div className="apex-card overflow-hidden">
-        {loading ? (
+        {isLoading ? (
           <div className="p-12 text-center text-muted-foreground">
             <div className="h-8 w-8 border-2 border-apex-gold/30 border-t-apex-gold rounded-full animate-spin mx-auto mb-3" />
             Loading members...

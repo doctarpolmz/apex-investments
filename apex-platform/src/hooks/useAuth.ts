@@ -3,11 +3,8 @@ import { useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { useAuthStore } from '@/store';
-import {
-  getSessionUser,
-  signOut as signOutFromAuth,
-  hasPermission,
-} from '@/lib/auth';
+import { signOutFromSupabase, fetchAppUserFromSession } from '@/lib/auth/supabase-auth';
+import { hasPermission } from '@/lib/auth';
 
 export function useAuth() {
   const { user, token, isLoading, setUser, setToken, setLoading, logout } = useAuthStore();
@@ -16,55 +13,68 @@ export function useAuth() {
   useEffect(() => {
     let isMounted = true;
 
-    const syncSession = async () => {
+    /**
+     * Initialize auth state from Supabase session on mount.
+     * This restores the user if they were previously logged in.
+     */
+    const initializeAuth = async () => {
+      setLoading(true);
       try {
-        const sessionUser = await getSessionUser();
+        const sessionUser = await fetchAppUserFromSession();
         if (isMounted && sessionUser) {
           setUser(sessionUser.user);
           setToken(sessionUser.token);
-          return;
-        }
-      } catch (err) {
-        console.error('Auth session restoration failed:', err);
-      }
-
-      if (isMounted) {
-        logout();
-      }
-    };
-
-    const init = async () => {
-      setLoading(true);
-      await syncSession();
-      if (isMounted) setLoading(false);
-    };
-
-    init();
-
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (!isMounted) return;
-      if (!session || event === 'SIGNED_OUT' || event === 'USER_DELETED') {
-        logout();
-        return;
-      }
-
-      try {
-        const sessionUser = await getSessionUser();
-        if (sessionUser) {
-          setUser(sessionUser.user);
-          setToken(sessionUser.token);
-        } else {
+        } else if (isMounted) {
           logout();
         }
       } catch (err) {
-        console.error('Auth state handler failed:', err);
-        logout();
+        console.error('[v0] Auth initialization failed:', err);
+        if (isMounted) logout();
+      } finally {
+        if (isMounted) setLoading(false);
       }
-    });
+    };
+
+    initializeAuth();
+
+    /**
+     * Listen for Supabase auth state changes (login, logout, token refresh).
+     * This ensures the app stays in sync with Supabase Auth.
+     */
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      async (event, session) => {
+        if (!isMounted) return;
+
+        console.log('[v0] Auth state change event:', event);
+
+        // User signed out, or session ended
+        if (!session || event === 'SIGNED_OUT' || event === 'USER_DELETED') {
+          console.log('[v0] User logged out or deleted');
+          logout();
+          return;
+        }
+
+        // User session is still valid, sync with app database
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+          try {
+            const sessionUser = await fetchAppUserFromSession();
+            if (sessionUser) {
+              setUser(sessionUser.user);
+              setToken(sessionUser.token);
+            } else {
+              logout();
+            }
+          } catch (err) {
+            console.error('[v0] Failed to sync session:', err);
+            logout();
+          }
+        }
+      }
+    );
 
     return () => {
       isMounted = false;
-      authListener.subscription?.unsubscribe();
+      authListener?.subscription?.unsubscribe();
     };
   }, [logout, setLoading, setToken, setUser]);
 
@@ -80,9 +90,14 @@ export function useAuth() {
   }, [user, isLoading, router]);
 
   const handleSignOut = useCallback(async () => {
-    await signOutFromAuth();
-    logout();
-    router.push('/auth/login');
+    try {
+      await signOutFromSupabase();
+    } catch (err) {
+      console.error('[v0] Sign out error:', err);
+    } finally {
+      logout();
+      router.push('/auth/login');
+    }
   }, [logout, router]);
 
   return {

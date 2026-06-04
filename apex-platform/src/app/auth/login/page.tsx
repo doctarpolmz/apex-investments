@@ -64,12 +64,7 @@ export default function LoginPage() {
     }
   };
 
-  const demoAccounts = [
-    { email: 'chairperson@apex.ug', role: 'Chairperson', color: 'text-apex-gold' },
-    { email: 'treasurer@apex.ug', role: 'Treasurer', color: 'text-emerald-500' },
-    { email: 'auditor@apex.ug', role: 'Auditor', color: 'text-blue-500' },
-    { email: 'member@apex.ug', role: 'Active Member', color: 'text-purple-500' },
-  ];
+
 
   return (
     <div className="min-h-screen flex bg-apex-navy">
@@ -213,8 +208,8 @@ export default function LoginPage() {
 
           <div className="mt-6 p-4 rounded-lg bg-blue-500/5 border border-blue-500/20">
             <p className="text-xs text-blue-400/80">
-              <strong>Test accounts:</strong><br/>
-              To test with Supabase Auth, create users in your Supabase dashboard (Authentication → Users), then log in here.
+              <strong>Need an account?</strong><br/>
+              Contact your APEX Syndicate administrator to create a user account in Supabase Authentication.
             </p>
           </div>
         </div>
