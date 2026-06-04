@@ -15,8 +15,6 @@ import {
   useContributions,
   usePenalties,
   useLatestNAV,
-  useBankAccounts,
-  useTransactions,
   useMembers,
 } from '@/hooks';
 import { getCurrentPeriod } from '@/utils/calculations';
@@ -26,9 +24,15 @@ export default function FinancePage() {
   const { data: contributions = [] } = useContributions(getCurrentPeriod());
   const { data: penalties = [] } = usePenalties();
   const { data: latestNav } = useLatestNAV();
-  const { data: bankAccounts = [], isLoading: accountsLoading } = useBankAccounts();
-  const { data: transactions = [], isLoading: transactionsLoading } = useTransactions();
   const { data: members = [] } = useMembers();
+  
+  // Placeholder for bank accounts (would need API integration)
+  const bankAccounts: any[] = [];
+  const accountsLoading = false;
+  
+  // Placeholder for transactions (would need API integration)
+  const transactions: any[] = [];
+  const transactionsLoading = false;
 
   // Calculate totals and summaries
   const totalBalance = useMemo(() => 

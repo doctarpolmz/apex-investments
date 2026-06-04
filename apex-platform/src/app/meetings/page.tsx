@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Calendar, Plus, Video, MapPin, Users, Clock,
@@ -9,43 +9,7 @@ import { cn } from '@/lib/utils';
 import { formatDate, formatDateTime } from '@/utils/formatters';
 import { AppLayout } from '@/components/layout/AppLayout';
 import type { Meeting } from '@/types';
-
-const MOCK_MEETINGS: Meeting[] = [
-  {
-    id: '1', title: 'May 2026 Monthly General Meeting',
-    type: 'MONTHLY_GENERAL', status: 'SCHEDULED',
-    scheduledDate: '2026-05-31T10:00:00Z',
-    venue: 'Kampala Serena Hotel, Conference Room A',
-    virtualLink: 'https://meet.google.com/abc-defg-hij',
-    isHybrid: true, quorumAchieved: undefined,
-    attendanceCount: 0, createdAt: '2026-05-01',
-  },
-  {
-    id: '2', title: '2026 Annual General Meeting (AGM)',
-    type: 'AGM', status: 'SCHEDULED',
-    scheduledDate: '2026-06-28T09:00:00Z',
-    venue: 'Speke Resort Munyonyo, Conference Hall',
-    isHybrid: true, createdAt: '2026-05-10',
-  },
-  {
-    id: '3', title: 'Investment Sub-Committee — Kyebando Review',
-    type: 'COMMITTEE', status: 'COMPLETED',
-    scheduledDate: '2026-05-15T14:00:00Z',
-    actualStartTime: '2026-05-15T14:08:00Z',
-    venue: 'Board Room, Nakumatt Building',
-    isHybrid: false, quorumAchieved: true,
-    attendanceCount: 7, createdAt: '2026-05-08',
-  },
-  {
-    id: '4', title: 'April 2026 Monthly General Meeting',
-    type: 'MONTHLY_GENERAL', status: 'COMPLETED',
-    scheduledDate: '2026-04-26T10:00:00Z',
-    actualStartTime: '2026-04-26T10:15:00Z',
-    venue: 'Silver Springs Hotel, Bugolobi',
-    isHybrid: true, quorumAchieved: true,
-    attendanceCount: 17, createdAt: '2026-04-01',
-  },
-];
+import { useMeetings } from '@/hooks';
 
 const MEETING_TYPE_COLORS: Record<string, string> = {
   AGM: 'bg-apex-gold/20 text-apex-gold',
@@ -66,15 +30,20 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 export default function MeetingsPage() {
-  const [tab, setTab] = useState<'upcoming' | 'past' | 'all'>('upcoming');
+  const [tab, setTab] = useState<'all' | 'upcoming' | 'completed'>('all');
+  const { data: meetings = [], isLoading } = useMeetings();
 
-  const now = new Date();
-  const filtered = MOCK_MEETINGS.filter(m => {
-    const d = new Date(m.scheduledDate);
-    if (tab === 'upcoming') return d >= now || m.status === 'SCHEDULED';
-    if (tab === 'past') return m.status === 'COMPLETED';
+  const upcoming = useMemo(() => meetings
+    .filter((m: any) => m.status === 'SCHEDULED' || m.status === 'NOMINATED')
+    .sort((a: any, b: any) => new Date(a.scheduled_date).getTime() - new Date(b.scheduled_date).getTime()),
+    [meetings]
+  );
+
+  const filtered = useMemo(() => meetings.filter((m: any) => {
+    if (tab === 'upcoming') return m.status === 'SCHEDULED' || m.status === 'NOMINATED';
+    if (tab === 'completed') return m.status === 'COMPLETED';
     return true;
-  });
+  }), [meetings, tab]);
 
   const upcoming = MOCK_MEETINGS.filter(m => new Date(m.scheduledDate) >= now && m.status === 'SCHEDULED');
 
@@ -107,7 +76,7 @@ export default function MeetingsPage() {
                 <div className="flex flex-wrap gap-3 mt-2 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Clock className="h-3 w-3" />
-                    {formatDateTime(upcoming[0].scheduledDate)}
+                    {formatDateTime(upcoming[0].scheduled_date)}
                   </span>
                   {upcoming[0].venue && (
                     <span className="flex items-center gap-1">
@@ -115,7 +84,7 @@ export default function MeetingsPage() {
                       {upcoming[0].venue}
                     </span>
                   )}
-                  {upcoming[0].isHybrid && (
+                  {upcoming[0].is_hybrid && (
                     <span className="flex items-center gap-1 text-blue-500">
                       <Video className="h-3 w-3" /> Hybrid (in-person + online)
                     </span>
@@ -134,10 +103,10 @@ export default function MeetingsPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Total Meetings', value: MOCK_MEETINGS.length, color: 'text-foreground' },
+            { label: 'Total Meetings', value: meetings.length, color: 'text-foreground' },
             { label: 'Upcoming', value: upcoming.length, color: 'text-apex-gold' },
-            { label: 'Completed', value: MOCK_MEETINGS.filter(m => m.status === 'COMPLETED').length, color: 'text-emerald-500' },
-            { label: 'Avg Attendance', value: '85%', color: 'text-blue-500' },
+            { label: 'Completed', value: meetings.filter((m: any) => m.status === 'COMPLETED').length, color: 'text-emerald-500' },
+            { label: 'Avg Attendance', value: meetings.length > 0 ? Math.round(meetings.filter((m: any) => m.attendance_count).reduce((sum: number, m: any) => sum + (m.attendance_count ?? 0), 0) / meetings.filter((m: any) => m.attendance_count).length) + '%' : '0%', color: 'text-blue-500' },
           ].map(s => (
             <div key={s.label} className="apex-card p-4 text-center">
               <div className={cn('text-2xl font-bold', s.color)}>{s.value}</div>
