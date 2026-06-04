@@ -1,9 +1,9 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Lock, Mail, Shield, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, AlertCircle } from 'lucide-react';
 import { useAuthStore } from '@/store';
-import { signIn, demoSignIn } from '@/lib/auth';
+import { signInWithSupabaseAuth } from '@/lib/auth/supabase-auth';
 import { cn } from '@/lib/utils';
 
 export default function LoginPage() {
@@ -11,12 +11,23 @@ export default function LoginPage() {
   const { setUser, setToken } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [mfaToken, setMfaToken] = useState('');
-  const [showMfa, setShowMfa] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [demoMode, setDemoMode] = useState(false);
+  const [debugInfo, setDebugInfo] = useState('');
+
+  // Show environment status on mount
+  useEffect(() => {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    
+    if (supabaseUrl) {
+      const urlPreview = supabaseUrl.replace(/^https:\/\//, '').split('.')[0];
+      setDebugInfo(`✓ Supabase configured (${urlPreview}...)`);
+    } else {
+      setError('❌ FATAL: Supabase not configured. Check .env.local');
+    }
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,23 +35,27 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      if (demoMode) {
-        const user = demoSignIn(email, password);
-        if (!user) throw new Error('Invalid demo credentials. Use password: demo1234');
-        setUser(user);
-        setToken('demo-token');
-        router.push('/dashboard');
-        return;
-      }
-
-      const { user, token } = await signIn({ email, password, mfaToken: mfaToken || undefined });
+      console.log('🔐 Login attempt:', { email });
+      const { user, token } = await signInWithSupabaseAuth(email, password);
+      
+      console.log('✅ Login successful:', { id: user.id, email: user.email });
       setUser(user);
       setToken(token);
+      
       router.push('/dashboard');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
-      if (msg.toLowerCase().includes('mfa') || msg.toLowerCase().includes('2fa')) {
-        setShowMfa(true);
+      console.error('❌ Login error:', msg);
+      
+      // Provide helpful error messages
+      if (msg.includes('Invalid login credentials')) {
+        setError('Invalid email or password. Please check and try again.');
+      } else if (msg.includes('Email not confirmed')) {
+        setError('Please confirm your email before logging in.');
+      } else if (msg.includes('User not found')) {
+        setError('No account found with this email. Please sign up first.');
+      } else if (msg.includes('too many')) {
+        setError('Too many login attempts. Please try again later.');
       } else {
         setError(msg);
       }
@@ -102,8 +117,7 @@ export default function LoginPage() {
         </div>
 
         <div className="relative flex items-center gap-2 text-white/30 text-xs">
-          <Shield className="h-3.5 w-3.5" />
-          <span>End-to-end encrypted · MFA-enabled · Audit-safe · Offline-first</span>
+          <span>🔒 End-to-end encrypted · MFA-enabled · Audit-safe</span>
         </div>
       </div>
 
@@ -123,41 +137,15 @@ export default function LoginPage() {
 
           <div className="text-center mb-8">
             <h2 className="text-2xl font-bold text-white">Welcome back</h2>
-            <p className="text-white/50 mt-1 text-sm">Sign in to your account to continue</p>
+            <p className="text-white/50 mt-1 text-sm">Sign in with your Supabase account</p>
           </div>
 
-          {/* Demo mode toggle */}
-          <div className="mb-6 p-3 rounded-lg bg-apex-gold/10 border border-apex-gold/20">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-apex-gold font-medium">Demo Mode</span>
-              <button
-                onClick={() => setDemoMode(v => !v)}
-                className={cn(
-                  'relative h-5 w-10 rounded-full transition-colors',
-                  demoMode ? 'bg-apex-gold' : 'bg-white/20'
-                )}
-              >
-                <span className={cn(
-                  'absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform',
-                  demoMode ? 'translate-x-5' : 'translate-x-0.5'
-                )} />
-              </button>
+          {/* Status bar */}
+          {debugInfo && (
+            <div className="mb-6 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs">
+              {debugInfo}
             </div>
-            {demoMode && (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {demoAccounts.map(a => (
-                  <button
-                    key={a.email}
-                    onClick={() => { setEmail(a.email); setPassword('demo1234'); }}
-                    className="text-left p-2 rounded-md bg-white/5 hover:bg-white/10 transition-colors"
-                  >
-                    <div className={cn('text-xs font-medium', a.color)}>{a.role}</div>
-                    <div className="text-[10px] text-white/40 truncate">{a.email}</div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          )}
 
           <form onSubmit={handleLogin} className="space-y-4">
             {error && (
@@ -175,9 +163,10 @@ export default function LoginPage() {
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
+                  disabled={loading}
                   required
                   placeholder="you@example.com"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-white/30 text-sm focus:outline-none focus:border-apex-gold focus:ring-1 focus:ring-apex-gold transition-colors"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-white/30 text-sm focus:outline-none focus:border-apex-gold focus:ring-1 focus:ring-apex-gold transition-colors disabled:opacity-50"
                 />
               </div>
             </div>
@@ -190,9 +179,10 @@ export default function LoginPage() {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
+                  disabled={loading}
                   required
                   placeholder="••••••••"
-                  className="w-full pl-10 pr-10 py-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-white/30 text-sm focus:outline-none focus:border-apex-gold focus:ring-1 focus:ring-apex-gold transition-colors"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-white/30 text-sm focus:outline-none focus:border-apex-gold focus:ring-1 focus:ring-apex-gold transition-colors disabled:opacity-50"
                 />
                 <button
                   type="button"
@@ -203,23 +193,6 @@ export default function LoginPage() {
                 </button>
               </div>
             </div>
-
-            {showMfa && (
-              <div>
-                <label className="block text-xs font-medium text-white/60 mb-1.5">MFA Token</label>
-                <div className="relative">
-                  <Shield className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
-                  <input
-                    type="text"
-                    value={mfaToken}
-                    onChange={e => setMfaToken(e.target.value)}
-                    placeholder="6-digit code"
-                    maxLength={6}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-white/10 border border-white/20 text-white placeholder-white/30 text-sm focus:outline-none focus:border-apex-gold focus:ring-1 focus:ring-apex-gold tracking-widest font-mono"
-                  />
-                </div>
-              </div>
-            )}
 
             <button
               type="submit"
@@ -238,11 +211,12 @@ export default function LoginPage() {
             </div>
           </form>
 
-          {demoMode && (
-            <div className="mt-4 text-center text-xs text-white/30">
-              Demo password: <span className="font-mono text-apex-gold/70">demo1234</span>
-            </div>
-          )}
+          <div className="mt-6 p-4 rounded-lg bg-blue-500/5 border border-blue-500/20">
+            <p className="text-xs text-blue-400/80">
+              <strong>Test accounts:</strong><br/>
+              To test with Supabase Auth, create users in your Supabase dashboard (Authentication → Users), then log in here.
+            </p>
+          </div>
         </div>
       </div>
     </div>

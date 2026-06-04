@@ -25,7 +25,6 @@ export async function POST(req: NextRequest) {
 
     const { type, format, filters } = parsed.data;
 
-    // Log report generation
     await supabase.from('audit_logs').insert({
       action: 'EXPORT',
       module: 'REPORTS',
@@ -34,7 +33,6 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString(),
     });
 
-    // Return metadata — actual generation happens client-side with jsPDF/ExcelJS
     return NextResponse.json({
       reportType: type,
       format,
@@ -52,37 +50,54 @@ export async function GET() {
     const [
       { count: totalMembers },
       { count: activeMembers },
-      { data: latestNav },
+      latestNavRes,
       { data: thisMonthContribs },
       { data: pendingPenalties },
       { count: openElections },
       { count: upcomingMeetings },
+      { count: recentActiveMembers },
+      { count: pendingInvestmentProposals },
     ] = await Promise.all([
-      supabase.from('members').select('*', { count: 'exact', head: true }),
-      supabase.from('members').select('*', { count: 'exact', head: true }).eq('status', 'ACTIVE'),
-      supabase.from('nav_records').select('total_nav, unit_value, total_units_issued').order('record_date', { ascending: false }).limit(1),
+      supabase.from('members').select('id', { count: 'exact', head: true }),
+      supabase.from('members').select('id', { count: 'exact', head: true }).eq('status', 'ACTIVE'),
+      supabase.from('nav_records').select('total_nav, unit_value, total_units_issued').order('record_date', { ascending: false }).limit(2),
       supabase.from('contributions').select('amount').eq('status', 'CONFIRMED').gte('payment_date', new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString()),
       supabase.from('penalties').select('amount').eq('status', 'OUTSTANDING'),
-      supabase.from('elections').select('*', { count: 'exact', head: true }).eq('status', 'VOTING_OPEN'),
-      supabase.from('meetings').select('*', { count: 'exact', head: true }).eq('status', 'SCHEDULED').gte('scheduled_date', new Date().toISOString()),
+      supabase.from('elections').select('id', { count: 'exact', head: true }).eq('status', 'VOTING_OPEN'),
+      supabase.from('meetings').select('id', { count: 'exact', head: true }).eq('status', 'SCHEDULED').gte('scheduled_date', new Date().toISOString()),
+      supabase.from('members').select('id', { count: 'exact', head: true }).eq('status', 'ACTIVE').gte('joinDate', new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString()),
+      supabase.from('investment_proposals').select('id', { count: 'exact', head: true }).eq('status', 'SUBMITTED'),
     ]);
 
-    const nav = latestNav?.[0] ?? { total_nav: 0, unit_value: 100000, total_units_issued: 0 };
+    const latestNav = latestNavRes.data?.[0] ?? { total_nav: 0, unit_value: 100000, total_units_issued: 0 };
+    const previousNav = latestNavRes.data?.[1] ?? null;
     const monthlyTotal = (thisMonthContribs ?? []).reduce((s: number, c: { amount: number }) => s + c.amount, 0);
     const pendingTotal = (pendingPenalties ?? []).reduce((s: number, p: { amount: number }) => s + p.amount, 0);
+
+    const portfolioGrowth = previousNav && previousNav.total_nav
+      ? ((latestNav.total_nav - previousNav.total_nav) / previousNav.total_nav) * 100
+      : 0;
+
+    const membershipGrowth = activeMembers
+      ? ((recentActiveMembers ?? 0) / activeMembers) * 100
+      : 0;
 
     return NextResponse.json({
       totalMembers: totalMembers ?? 0,
       activeMembers: activeMembers ?? 0,
-      totalNAV: nav.total_nav,
-      currentUnitValue: nav.unit_value,
-      totalUnitsIssued: nav.total_units_issued,
+      totalNAV: latestNav.total_nav,
+      currentUnitValue: latestNav.unit_value,
+      totalUnitsIssued: latestNav.total_units_issued,
       totalContributionsThisMonth: monthlyTotal,
       pendingPenalties: pendingTotal,
       openElections: openElections ?? 0,
       upcomingMeetings: upcomingMeetings ?? 0,
+      pendingInvestmentProposals: pendingInvestmentProposals ?? 0,
+      portfolioGrowth: parseFloat(portfolioGrowth.toFixed(1)),
+      membershipGrowth: parseFloat(membershipGrowth.toFixed(1)),
     });
-  } catch {
+  } catch (err) {
+    console.error('Dashboard metrics error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

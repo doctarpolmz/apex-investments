@@ -17,6 +17,7 @@ datasource db {
 model User {
   id                String    @id @default(uuid())
   email             String    @unique
+  supabaseId        String?   @unique // Supabase Auth user ID for Supabase Auth integration
   passwordHash      String?
   fullName          String
   phone             String?

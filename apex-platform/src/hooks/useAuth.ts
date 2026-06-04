@@ -1,28 +1,72 @@
 'use client';
 import { useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { supabase } from '@/lib/supabase/client';
 import { useAuthStore } from '@/store';
-import { getSessionUser, signOut, hasPermission } from '@/lib/auth';
-import type { AuthUser } from '@/types';
+import {
+  getSessionUser,
+  signOut as signOutFromAuth,
+  hasPermission,
+} from '@/lib/auth';
 
 export function useAuth() {
-  const { user, token, isLoading, setUser, setLoading, logout } = useAuthStore();
+  const { user, token, isLoading, setUser, setToken, setLoading, logout } = useAuthStore();
   const router = useRouter();
 
   useEffect(() => {
-    const init = async () => {
-      if (user) { setLoading(false); return; }
+    let isMounted = true;
+
+    const syncSession = async () => {
       try {
         const sessionUser = await getSessionUser();
-        if (sessionUser) setUser(sessionUser);
-      } catch {
-        // offline / no session
-      } finally {
-        setLoading(false);
+        if (isMounted && sessionUser) {
+          setUser(sessionUser.user);
+          setToken(sessionUser.token);
+          return;
+        }
+      } catch (err) {
+        console.error('Auth session restoration failed:', err);
+      }
+
+      if (isMounted) {
+        logout();
       }
     };
+
+    const init = async () => {
+      setLoading(true);
+      await syncSession();
+      if (isMounted) setLoading(false);
+    };
+
     init();
-  }, []);
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!isMounted) return;
+      if (!session || event === 'SIGNED_OUT' || event === 'USER_DELETED') {
+        logout();
+        return;
+      }
+
+      try {
+        const sessionUser = await getSessionUser();
+        if (sessionUser) {
+          setUser(sessionUser.user);
+          setToken(sessionUser.token);
+        } else {
+          logout();
+        }
+      } catch (err) {
+        console.error('Auth state handler failed:', err);
+        logout();
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      authListener.subscription?.unsubscribe();
+    };
+  }, [logout, setLoading, setToken, setUser]);
 
   const can = useCallback(
     (permission: string) => (user ? hasPermission(user, permission) : false),
@@ -36,7 +80,7 @@ export function useAuth() {
   }, [user, isLoading, router]);
 
   const handleSignOut = useCallback(async () => {
-    await signOut();
+    await signOutFromAuth();
     logout();
     router.push('/auth/login');
   }, [logout, router]);
@@ -67,7 +111,7 @@ export function useRequireAuth(permission?: string) {
         router.replace('/dashboard');
       }
     }
-  }, [auth.isLoading, auth.isAuthenticated, permission]);
+  }, [auth.isLoading, auth.isAuthenticated, permission, router, auth]);
 
   return auth;
 }

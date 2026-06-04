@@ -152,16 +152,37 @@ export function useMemberStats() {
   return useQuery({
     queryKey: ['member-stats'],
     queryFn: async () => {
-      const db = getOfflineDB();
-      const all = await db.members.toArray();
-      return {
-        total: all.length,
-        active: all.filter(m => m.status === 'ACTIVE').length,
-        probationary: all.filter(m => m.status === 'PROBATIONARY').length,
-        suspended: all.filter(m => m.status === 'SUSPENDED').length,
-        goodStanding: all.filter(m => m.goodStanding).length,
-        canVote: all.filter(m => m.votingRightsActive).length,
-      };
+      try {
+        const [totalRes, activeRes, probationaryRes, suspendedRes, goodStandingRes, canVoteRes] =
+          await Promise.all([
+            supabase.from('members').select('id', { count: 'exact', head: true }),
+            supabase.from('members').select('id', { count: 'exact', head: true }).eq('status', 'ACTIVE'),
+            supabase.from('members').select('id', { count: 'exact', head: true }).eq('status', 'PROBATIONARY'),
+            supabase.from('members').select('id', { count: 'exact', head: true }).eq('status', 'SUSPENDED'),
+            supabase.from('members').select('id', { count: 'exact', head: true }).eq('goodStanding', true),
+            supabase.from('members').select('id', { count: 'exact', head: true }).eq('votingRightsActive', true),
+          ]);
+
+        return {
+          total: totalRes.count ?? 0,
+          active: activeRes.count ?? 0,
+          probationary: probationaryRes.count ?? 0,
+          suspended: suspendedRes.count ?? 0,
+          goodStanding: goodStandingRes.count ?? 0,
+          canVote: canVoteRes.count ?? 0,
+        };
+      } catch {
+        const db = getOfflineDB();
+        const all = await db.members.toArray();
+        return {
+          total: all.length,
+          active: all.filter(m => m.status === 'ACTIVE').length,
+          probationary: all.filter(m => m.status === 'PROBATIONARY').length,
+          suspended: all.filter(m => m.status === 'SUSPENDED').length,
+          goodStanding: all.filter(m => m.goodStanding).length,
+          canVote: all.filter(m => m.votingRightsActive).length,
+        };
+      }
     },
     staleTime: 60_000,
   });

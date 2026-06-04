@@ -70,8 +70,12 @@ export function requirePermission(user: AuthUser | null, permission: string): vo
   }
 }
 
-// ── Client-side auth actions (calls API routes) ────────────────
+// ── Legacy: Client-side auth actions (DEPRECATED) ────────────────
+// ⚠️  Use signInWithSupabaseAuth() from lib/auth/supabase-auth.ts instead
+// This function is kept for backward compatibility only.
+// It bypasses Supabase Auth and uses custom JWT + Prisma.
 export async function signIn(credentials: LoginCredentials): Promise<{ user: AuthUser; token: string }> {
+  console.warn('⚠️  signIn() is deprecated. Use signInWithSupabaseAuth() instead.');
   const res = await fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

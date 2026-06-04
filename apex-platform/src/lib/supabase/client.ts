@@ -1,26 +1,36 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+// Validate Supabase credentials on initialization
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn('Supabase environment variables not set — running in offline/demo mode');
+  const missing = [];
+  if (!supabaseUrl) missing.push('NEXT_PUBLIC_SUPABASE_URL');
+  if (!supabaseAnonKey) missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY');
+  console.error(
+    `❌ FATAL: Missing Supabase environment variables: ${missing.join(', ')}`,
+    `\n  Please ensure these are set in .env.local`,
+    `\n  URL: ${supabaseUrl ? '✓ set' : '✗ missing'}`,
+    `\n  ANON_KEY: ${supabaseAnonKey ? '✓ set' : '✗ missing'}`
+  );
+  throw new Error(`Missing Supabase credentials: ${missing.join(', ')}`);
 }
 
-export const supabase = createClient(
-  supabaseUrl || 'https://placeholder.supabase.co',
-  supabaseAnonKey || 'placeholder',
-  {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true,
-    },
-    realtime: {
-      params: { eventsPerSecond: 10 },
-    },
-  }
-);
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: true,
+  },
+  realtime: {
+    params: { eventsPerSecond: 10 },
+  },
+});
+
+console.log('✅ Supabase client initialized', {
+  url: supabaseUrl.replace(/^https:\/\//, '').split('.')[0] + '...',
+});
 
 // Server-side client (uses service role key)
 export const createServerSupabaseClient = () =>
