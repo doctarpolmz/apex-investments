@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
   TrendingUp, Plus, Filter, Building2, Landmark, Wheat,
@@ -15,49 +15,7 @@ import { formatCompactCurrency, formatPercent, investmentCategoryLabel, category
 import { calculateROI } from '@/utils/calculations';
 import { AppLayout } from '@/components/layout/AppLayout';
 import type { Investment } from '@/types';
-
-const MOCK_INVESTMENTS: Investment[] = [
-  {
-    id: '1', name: 'Uganda Treasury Bonds (2-Year)',
-    category: 'TREASURY_BOND', acquisitionDate: '2026-01-15',
-    acquisitionCost: 15000000, currentValue: 15750000,
-    lastValuationDate: '2026-05-01', status: 'ACTIVE',
-    navAllocation: 43.1, actualROI: 5.0,
-    description: 'Government of Uganda 2-year treasury bonds at 14% p.a.',
-  },
-  {
-    id: '2', name: 'Centenary Bank Fixed Deposit',
-    category: 'FIXED_DEPOSIT', acquisitionDate: '2026-02-01',
-    acquisitionCost: 8000000, currentValue: 8320000,
-    lastValuationDate: '2026-05-01', status: 'ACTIVE',
-    navAllocation: 22.8, actualROI: 4.0,
-    description: '12-month fixed deposit at 16% p.a.',
-  },
-  {
-    id: '3', name: 'Namugongo Commercial Plot',
-    category: 'REAL_ESTATE_URBAN', acquisitionDate: '2026-03-20',
-    acquisitionCost: 7500000, currentValue: 8100000,
-    lastValuationDate: '2026-04-30', status: 'ACTIVE',
-    navAllocation: 22.2, actualROI: 8.0,
-    description: '50×100 ft commercial plot on Namugongo Road.',
-  },
-  {
-    id: '4', name: 'Mubende Poultry Farm Partnership',
-    category: 'AGRIBUSINESS', acquisitionDate: '2026-04-01',
-    acquisitionCost: 4000000, currentValue: 4120000,
-    lastValuationDate: '2026-05-01', status: 'ACTIVE',
-    navAllocation: 11.3, actualROI: 3.0,
-    description: '25% equity stake in Mubende Poultry Farm Ltd.',
-  },
-  {
-    id: '5', name: 'Uganda Treasury Bills (91-day)',
-    category: 'TREASURY_BILL', acquisitionDate: '2026-04-15',
-    acquisitionCost: 2000000, currentValue: 2060000,
-    lastValuationDate: '2026-05-01', status: 'ACTIVE',
-    navAllocation: 5.6, actualROI: 3.0,
-    description: 'Rolling 91-day treasury bills.',
-  },
-];
+import { useInvestments } from '@/hooks';
 
 const DIVERSIFICATION_LIMITS = [
   { category: 'Govt Securities', max: 50, icon: Landmark },
@@ -68,16 +26,20 @@ const DIVERSIFICATION_LIMITS = [
 
 export default function InvestmentsPage() {
   const [filter, setFilter] = useState('');
+  const { data: investments = [], isLoading } = useInvestments();
 
-  const totalNav = MOCK_INVESTMENTS.reduce((s, i) => s + (i.currentValue ?? 0), 0);
-  const totalCost = MOCK_INVESTMENTS.reduce((s, i) => s + i.acquisitionCost, 0);
-  const totalReturn = totalNav - totalCost;
-  const overallROI = calculateROI(totalNav, totalCost);
+  const stats = useMemo(() => {
+    const totalNav = investments.reduce((s: number, i: any) => s + (i.current_value ?? 0), 0);
+    const totalCost = investments.reduce((s: number, i: any) => s + (i.acquisition_cost ?? 0), 0);
+    const totalReturn = totalNav - totalCost;
+    const overallROI = calculateROI(totalNav, totalCost);
+    return { totalNav, totalCost, totalReturn, overallROI };
+  }, [investments]);
 
-  const allocationData = MOCK_INVESTMENTS.map(i => ({
+  const allocationData = useMemo(() => investments.map((i: any) => ({
     name: investmentCategoryLabel(i.category).replace(/\s+/g, '\n'),
-    value: i.currentValue ?? 0,
-  }));
+    value: i.current_value ?? 0,
+  })), [investments]);
 
   const filtered = MOCK_INVESTMENTS.filter(i =>
     !filter || i.category === filter
@@ -124,10 +86,10 @@ export default function InvestmentsPage() {
         {/* KPI cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: 'Total Portfolio Value', value: formatCompactCurrency(totalNav), sub: 'Current market value', color: 'text-apex-gold', up: true },
-            { label: 'Total Invested', value: formatCompactCurrency(totalCost), sub: 'Acquisition cost', color: 'text-foreground', up: null },
-            { label: 'Total Return', value: formatCompactCurrency(totalReturn), sub: 'Unrealised gain', color: 'text-emerald-500', up: true },
-            { label: 'Overall ROI', value: formatPercent(overallROI), sub: 'Since inception', color: overallROI >= 0 ? 'text-emerald-500' : 'text-red-500', up: overallROI >= 0 },
+            { label: 'Total Portfolio Value', value: formatCompactCurrency(stats.totalNav), sub: 'Current market value', color: 'text-apex-gold', up: true },
+            { label: 'Total Invested', value: formatCompactCurrency(stats.totalCost), sub: 'Acquisition cost', color: 'text-foreground', up: null },
+            { label: 'Total Return', value: formatCompactCurrency(stats.totalReturn), sub: 'Unrealised gain', color: 'text-emerald-500', up: true },
+            { label: 'Overall ROI', value: formatPercent(stats.overallROI), sub: 'Since inception', color: stats.overallROI >= 0 ? 'text-emerald-500' : 'text-red-500', up: stats.overallROI >= 0 },
           ].map(s => (
             <div key={s.label} className="apex-card p-5">
               <div className="flex items-start justify-between">
@@ -155,21 +117,21 @@ export default function InvestmentsPage() {
             <ResponsiveContainer width="100%" height={160}>
               <RechartsPie data={allocationData}>
                 <Pie data={allocationData} dataKey="value" cx="50%" cy="50%" outerRadius={65} strokeWidth={0}>
-                  {allocationData.map((_, i) => (
-                    <Cell key={i} fill={categoryColor(MOCK_INVESTMENTS[i].category)} />
+                  {allocationData.map((item: any, i: number) => (
+                    <Cell key={i} fill={categoryColor(investments[i]?.category ?? 'OTHER')} />
                   ))}
                 </Pie>
                 <Tooltip formatter={(v: number) => formatCompactCurrency(v)} />
               </RechartsPie>
             </ResponsiveContainer>
             <div className="space-y-1.5 mt-2">
-              {MOCK_INVESTMENTS.map(inv => (
+              {investments.map((inv: any) => (
                 <div key={inv.id} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: categoryColor(inv.category) }} />
                     <span className="text-muted-foreground truncate max-w-[130px]">{investmentCategoryLabel(inv.category)}</span>
                   </div>
-                  <span className="font-medium">{inv.navAllocation?.toFixed(1)}%</span>
+                  <span className="font-medium">{((inv.current_value ?? 0) / stats.totalNav * 100).toFixed(1)}%</span>
                 </div>
               ))}
             </div>

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Vote, Plus, Clock, CheckCircle, Users, Eye,
@@ -9,42 +9,7 @@ import { cn } from '@/lib/utils';
 import { formatDate, electionStatusLabel, statusColor } from '@/utils/formatters';
 import type { Election } from '@/types';
 import { AppLayout } from '@/components/layout/AppLayout';
-
-const MOCK_ELECTIONS: Election[] = [
-  {
-    id: '1', title: '2026 Executive Committee Election',
-    type: 'EXECUTIVE_ELECTION', status: 'VOTING_OPEN',
-    votingStart: '2026-05-25T08:00:00Z', votingEnd: '2026-05-28T17:00:00Z',
-    votingMethod: 'SECRET_BALLOT', isAnonymous: true, allowProxy: false,
-    totalVotesCast: 14, quorumRequired: 60, quorumMet: true,
-    description: 'Annual elections for Chairperson, Vice Chairperson, Secretary, and Treasurer positions.',
-    createdAt: '2026-05-01',
-    positions: [
-      { id: 'p1', electionId: '1', title: 'Chairperson', maxWinners: 1 },
-      { id: 'p2', electionId: '1', title: 'Vice Chairperson', maxWinners: 1 },
-      { id: 'p3', electionId: '1', title: 'Secretary', maxWinners: 1 },
-      { id: 'p4', electionId: '1', title: 'Treasurer', maxWinners: 1 },
-    ],
-  },
-  {
-    id: '2', title: 'Investment Proposal — Kyebando Residential Complex',
-    type: 'INVESTMENT_APPROVAL', status: 'RESULTS_DECLARED',
-    votingStart: '2026-04-10T08:00:00Z', votingEnd: '2026-04-10T18:00:00Z',
-    votingMethod: 'UNITIZED', isAnonymous: false, allowProxy: true,
-    totalVotesCast: 18, quorumMet: true, result: 'APPROVED (16 for, 2 against)',
-    description: 'Approval vote for investment in Kyebando Residential Complex.',
-    createdAt: '2026-04-01',
-  },
-  {
-    id: '3', title: 'Member Admission — Jane Amara',
-    type: 'MEMBER_ADMISSION', status: 'VOTING_CLOSED',
-    votingStart: '2026-05-20T08:00:00Z', votingEnd: '2026-05-20T17:00:00Z',
-    votingMethod: 'SECRET_BALLOT', isAnonymous: true, allowProxy: false,
-    totalVotesCast: 15, quorumMet: true,
-    description: 'Membership admission vote for Jane Amara (probationary).',
-    createdAt: '2026-05-15',
-  },
-];
+import { useElections } from '@/hooks';
 
 const ELECTION_TYPE_ICONS: Record<string, React.ElementType> = {
   EXECUTIVE_ELECTION: Users,
@@ -66,12 +31,13 @@ const VOTING_METHOD_LABELS: Record<string, string> = {
 
 export default function ElectionsPage() {
   const [tab, setTab] = useState<'all' | 'active' | 'completed'>('all');
+  const { data: elections = [], isLoading } = useElections();
 
-  const filtered = MOCK_ELECTIONS.filter(e => {
+  const filtered = useMemo(() => elections.filter((e: any) => {
     if (tab === 'active') return e.status === 'VOTING_OPEN' || e.status === 'NOMINATIONS_OPEN';
     if (tab === 'completed') return e.status === 'RESULTS_DECLARED';
     return true;
-  });
+  }), [elections, tab]);
 
   return (
     <AppLayout>

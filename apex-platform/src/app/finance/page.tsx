@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   DollarSign, TrendingUp, AlertTriangle, Download, Plus,
   CreditCard, BarChart3, PieChart, Layers, ArrowRight
@@ -11,31 +11,63 @@ import {
 } from 'recharts';
 import { formatCurrency, formatCompactCurrency } from '@/utils/formatters';
 import { cn } from '@/lib/utils';
-
-const MONTHLY_DATA = [
-  { month: 'Jan', contributions: 1400000, expenses: 120000, penalties: 30000 },
-  { month: 'Feb', contributions: 1800000, expenses: 95000, penalties: 50000 },
-  { month: 'Mar', contributions: 1600000, expenses: 200000, penalties: 20000 },
-  { month: 'Apr', contributions: 1900000, expenses: 110000, penalties: 40000 },
-  { month: 'May', contributions: 1700000, expenses: 85000, penalties: 60000 },
-];
-
-const BANK_ACCOUNTS = [
-  { id: 1, name: 'Stanbic Bank — Main Operations', number: '...4521', balance: 14500000, isPrimary: true },
-  { id: 2, name: 'Equity Bank — Investment Reserve', number: '...8823', balance: 7500000, isPrimary: false },
-  { id: 3, name: 'Centenary Bank — Emergency Fund', number: '...2104', balance: 500000, isPrimary: false },
-];
-
-const RECENT_TRANSACTIONS = [
-  { id: 1, desc: 'Monthly contribution — David Kamya', amount: 100000, type: 'CREDIT', date: '2026-05-15', status: 'CONFIRMED' },
-  { id: 2, desc: 'Monthly contribution — Sarah Nakato', amount: 100000, type: 'CREDIT', date: '2026-05-15', status: 'CONFIRMED' },
-  { id: 3, desc: 'Admin expenses — Q1 Operations', amount: 85000, type: 'DEBIT', date: '2026-05-12', status: 'CONFIRMED' },
-  { id: 4, desc: 'Late penalty — Robert Ssemakula', amount: 10000, type: 'CREDIT', date: '2026-05-10', status: 'PENDING' },
-  { id: 5, desc: 'Monthly contribution — Grace Achieng', amount: 100000, type: 'CREDIT', date: '2026-05-08', status: 'CONFIRMED' },
-];
+import {
+  useContributions,
+  usePenalties,
+  useLatestNAV,
+  useBankAccounts,
+  useTransactions,
+  useMembers,
+} from '@/hooks';
+import { getCurrentPeriod } from '@/utils/calculations';
 
 export default function FinancePage() {
-  const totalBalance = BANK_ACCOUNTS.reduce((s, a) => s + a.balance, 0);
+  // Fetch real data from hooks
+  const { data: contributions = [] } = useContributions(getCurrentPeriod());
+  const { data: penalties = [] } = usePenalties();
+  const { data: latestNav } = useLatestNAV();
+  const { data: bankAccounts = [], isLoading: accountsLoading } = useBankAccounts();
+  const { data: transactions = [], isLoading: transactionsLoading } = useTransactions();
+  const { data: members = [] } = useMembers();
+
+  // Calculate totals and summaries
+  const totalBalance = useMemo(() => 
+    bankAccounts.reduce((s: number, a: any) => s + (a.balance || 0), 0), 
+    [bankAccounts]
+  );
+
+  const thisMonthCollected = useMemo(() => 
+    contributions
+      .filter((c: any) => {
+        if (!c.payment_date) return false;
+        const date = new Date(c.payment_date);
+        const now = new Date();
+        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+      })
+      .reduce((sum: number, c: any) => sum + (c.amount || 0), 0),
+    [contributions]
+  );
+
+  const outstandingPenalties = useMemo(() =>
+    penalties
+      .filter((p: any) => p.status === 'PENDING' || p.status === 'APPLIED')
+      .reduce((sum: number, p: any) => sum + (p.amount || 0), 0),
+    [penalties]
+  );
+
+  const monthlyData = useMemo(() => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+    return months.map(month => ({
+      month,
+      contributions: contributions
+        .filter((c: any) => new Date(c.payment_date).toLocaleDateString('en-US', { month: 'short' }) === month)
+        .reduce((sum: number, c: any) => sum + (c.amount || 0), 0),
+      penalties: penalties
+        .filter((p: any) => new Date(p.created_at).toLocaleDateString('en-US', { month: 'short' }) === month)
+        .reduce((sum: number, p: any) => sum + (p.amount || 0), 0),
+      expenses: 0, // Would need expense tracking data
+    })).slice(0, 5);
+  }, [contributions, penalties]);
 
   return (
     <div className="space-y-6 pb-6">
@@ -59,10 +91,15 @@ export default function FinancePage() {
       {/* Summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Total Bank Balance', value: formatCompactCurrency(totalBalance), sub: 'Across all accounts', color: 'text-apex-gold', icon: CreditCard, bg: 'bg-apex-gold/10' },
-          { label: 'This Month Collected', value: formatCompactCurrency(1700000), sub: '17 of 20 members paid', color: 'text-emerald-500', icon: TrendingUp, bg: 'bg-emerald-500/10' },
-          { label: 'Outstanding Penalties', value: formatCompactCurrency(350000), sub: '4 members', color: 'text-amber-500', icon: AlertTriangle, bg: 'bg-amber-500/10' },
-          { label: 'Total NAV', value: formatCompactCurrency(36500000), sub: 'Q1 2026 valuation', color: 'text-blue-500', icon: BarChart3, bg: 'bg-blue-500/10' },
+          { label: 'Total Bank Balance', value: formatCompactCurrency(totalBalance), sub: `${bankAccounts.length} accounts`, color: 'text-apex-gold', icon: CreditCard, bg: 'bg-apex-gold/10' },
+          { label: 'This Month Collected', value: formatCompactCurrency(thisMonthCollected), sub: `${contributions.filter((c: any) => {
+            if (!c.payment_date) return false;
+            const date = new Date(c.payment_date);
+            const now = new Date();
+            return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+          }).length} of ${members.length} members paid`, color: 'text-emerald-500', icon: TrendingUp, bg: 'bg-emerald-500/10' },
+          { label: 'Outstanding Penalties', value: formatCompactCurrency(outstandingPenalties), sub: `${penalties.filter((p: any) => p.status === 'PENDING' || p.status === 'APPLIED').length} pending`, color: 'text-amber-500', icon: AlertTriangle, bg: 'bg-amber-500/10' },
+          { label: 'Total NAV', value: formatCompactCurrency(latestNav?.totalValue ?? 0), sub: latestNav?.recordDate ? new Date(latestNav.recordDate).toLocaleDateString() : 'No data', color: 'text-blue-500', icon: BarChart3, bg: 'bg-blue-500/10' },
         ].map(s => (
           <div key={s.label} className={cn('apex-card p-5', s.bg, 'border-none')}>
             <div className="flex items-start justify-between mb-2">
@@ -81,7 +118,7 @@ export default function FinancePage() {
           <h3 className="font-semibold mb-1">Monthly Cash Flow</h3>
           <p className="text-xs text-muted-foreground mb-4">Contributions vs Expenses</p>
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={MONTHLY_DATA} barGap={4}>
+            <BarChart data={monthlyData.length > 0 ? monthlyData : [{ month: 'Loading...', contributions: 0, expenses: 0, penalties: 0 }]} barGap={4}>
               <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border" />
               <XAxis dataKey="month" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} tickFormatter={v => `${(v/1e6).toFixed(1)}M`} />
@@ -96,20 +133,26 @@ export default function FinancePage() {
         <div className="apex-card p-5">
           <h3 className="font-semibold mb-4">Bank Accounts</h3>
           <div className="space-y-3">
-            {BANK_ACCOUNTS.map(acc => (
-              <div key={acc.id} className="p-3 rounded-lg bg-muted/50 border">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="text-xs font-medium">{acc.name}</div>
-                    <div className="text-[10px] text-muted-foreground font-mono mt-0.5">{acc.number}</div>
+            {accountsLoading ? (
+              <div className="text-xs text-muted-foreground/60">Loading accounts...</div>
+            ) : bankAccounts.length > 0 ? (
+              bankAccounts.map((acc: any) => (
+                <div key={acc.id} className="p-3 rounded-lg bg-muted/50 border">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-xs font-medium">{acc.name}</div>
+                      <div className="text-[10px] text-muted-foreground font-mono mt-0.5">{acc.number}</div>
+                    </div>
+                    {acc.is_primary && (
+                      <span className="text-[10px] bg-apex-gold/20 text-apex-gold px-1.5 py-0.5 rounded">Primary</span>
+                    )}
                   </div>
-                  {acc.isPrimary && (
-                    <span className="text-[10px] bg-apex-gold/20 text-apex-gold px-1.5 py-0.5 rounded">Primary</span>
-                  )}
+                  <div className="text-lg font-bold text-apex-gold mt-2">{formatCompactCurrency(acc.balance)}</div>
                 </div>
-                <div className="text-lg font-bold text-apex-gold mt-2">{formatCompactCurrency(acc.balance)}</div>
-              </div>
-            ))}
+              ))
+            ) : (
+              <div className="text-xs text-muted-foreground/60">No bank accounts</div>
+            )}
           </div>
           <div className="mt-3 pt-3 border-t flex items-center justify-between">
             <span className="text-sm font-medium text-muted-foreground">Total</span>
@@ -146,26 +189,29 @@ export default function FinancePage() {
           </Link>
         </div>
         <div className="divide-y">
-          {RECENT_TRANSACTIONS.map(tx => (
-            <div key={tx.id} className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className={cn(
+          {transactionsLoading ? (
+            <div className="p-4 text-xs text-muted-foreground/60">Loading transactions...</div>
+          ) : transactions.length > 0 ? (
+            transactions.slice(0, 5).map((tx: any) => (
+              <div key={tx.id} className="flex items-center justify-between p-4">
+                <div className="flex items-center gap-3">
+                  <div className={cn(
                   'h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold',
                   tx.type === 'CREDIT' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'
                 )}>
                   {tx.type === 'CREDIT' ? '+' : '−'}
                 </div>
                 <div>
-                  <div className="text-sm font-medium">{tx.desc}</div>
-                  <div className="text-xs text-muted-foreground">{tx.date}</div>
+                  <div className="text-sm font-medium">{tx.description}</div>
+                  <div className="text-xs text-muted-foreground">{new Date(tx.transaction_date).toLocaleDateString()}</div>
                 </div>
               </div>
               <div className="text-right">
                 <div className={cn(
                   'font-semibold text-sm',
-                  tx.type === 'CREDIT' ? 'text-emerald-500' : 'text-red-500'
+                  tx.transaction_type === 'CREDIT' ? 'text-emerald-500' : 'text-red-500'
                 )}>
-                  {tx.type === 'CREDIT' ? '+' : '−'}{formatCurrency(tx.amount)}
+                  {tx.transaction_type === 'CREDIT' ? '+' : '−'}{formatCurrency(tx.amount)}
                 </div>
                 <div className={cn(
                   'text-[10px]',
@@ -175,7 +221,10 @@ export default function FinancePage() {
                 </div>
               </div>
             </div>
-          ))}
+            ))
+          ) : (
+            <div className="p-4 text-xs text-muted-foreground/60">No transactions</div>
+          )}
         </div>
       </div>
     </div>

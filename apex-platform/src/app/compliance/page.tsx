@@ -1,19 +1,10 @@
 'use client';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Scale, AlertTriangle, Shield, FileText, Plus, Eye, CheckCircle } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/utils/formatters';
-
-const MOCK_CONFLICTS = [
-  { id: '1', memberName: 'Robert Ssemakula', matter: 'Investment proposal — Mubende Farm', relationship: 'Family member owns 40% of target company', declaredAt: '2026-04-01', meetingId: 'M-Apr', status: 'DECLARED', resolution: 'Member recused from vote' },
-  { id: '2', memberName: 'Sarah Nakato', matter: 'Vendor selection — Legal firm', relationship: 'Spouse is a partner at the proposed firm', declaredAt: '2026-03-15', status: 'RESOLVED', resolution: 'Alternative vendor selected' },
-];
-
-const MOCK_DISCIPLINARY = [
-  { id: '1', caseNumber: 'DISC-2026-001', memberName: 'Member X', allegation: 'Non-payment of contributions for 3+ months', status: 'HEARING_SCHEDULED', hearingDate: '2026-06-05', createdAt: '2026-05-01' },
-  { id: '2', caseNumber: 'DISC-2026-002', memberName: 'Member Y', allegation: 'Conduct unbecoming — breach of confidentiality', status: 'CLOSED', determination: 'Written warning issued', createdAt: '2026-03-10' },
-];
+import { useConflictDeclarations, useDisciplinaryCases } from '@/hooks';
 
 const STATUS_COLORS: Record<string, string> = {
   DECLARED: 'bg-amber-500/10 text-amber-500',
@@ -25,6 +16,15 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function CompliancePage() {
   const [activeTab, setActiveTab] = useState<'overview' | 'conflicts' | 'disciplinary'>('overview');
+  const { data: conflicts = [], isLoading: conflictsLoading } = useConflictDeclarations();
+  const { data: disciplinary = [], isLoading: disciplinaryLoading } = useDisciplinaryCases();
+
+  const stats = useMemo(() => ({
+    activeConflicts: conflicts.filter((c: any) => c.status === 'DECLARED').length,
+    resolvedConflicts: conflicts.filter((c: any) => c.status === 'RESOLVED').length,
+    openCases: disciplinary.filter((d: any) => d.status !== 'CLOSED').length,
+    closedCases: disciplinary.filter((d: any) => d.status === 'CLOSED').length,
+  }), [conflicts, disciplinary]);
 
   return (
     <div className="space-y-6 pb-6">
@@ -44,10 +44,10 @@ export default function CompliancePage() {
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: 'Active Conflicts', value: MOCK_CONFLICTS.filter(c => c.status === 'DECLARED').length, color: 'text-amber-500', icon: AlertTriangle },
-          { label: 'Resolved Conflicts', value: MOCK_CONFLICTS.filter(c => c.status === 'RESOLVED').length, color: 'text-emerald-500', icon: CheckCircle },
-          { label: 'Open Cases', value: MOCK_DISCIPLINARY.filter(c => c.status !== 'CLOSED').length, color: 'text-red-500', icon: Shield },
-          { label: 'Closed Cases', value: MOCK_DISCIPLINARY.filter(c => c.status === 'CLOSED').length, color: 'text-blue-500', icon: FileText },
+          { label: 'Active Conflicts', value: stats.activeConflicts, color: 'text-amber-500', icon: AlertTriangle },
+          { label: 'Resolved Conflicts', value: stats.resolvedConflicts, color: 'text-emerald-500', icon: CheckCircle },
+          { label: 'Open Cases', value: stats.openCases, color: 'text-red-500', icon: Shield },
+          { label: 'Closed Cases', value: stats.closedCases, color: 'text-blue-500', icon: FileText },
         ].map(s => (
           <div key={s.label} className="apex-card p-4">
             <div className="flex items-center gap-3">
@@ -77,40 +77,59 @@ export default function CompliancePage() {
           <div className="apex-card p-5">
             <h3 className="font-semibold mb-4 flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" /> Recent Conflict Declarations</h3>
             <div className="space-y-3">
-              {MOCK_CONFLICTS.map(c => (
-                <div key={c.id} className="p-3 rounded-lg border hover:bg-muted/50">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-medium text-sm">{c.memberName}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">{c.matter}</div>
-                      <div className="text-[10px] text-muted-foreground mt-1">{formatDate(c.declaredAt)}</div>
+              {conflictsLoading ? (
+                <div className="text-xs text-muted-foreground/60">Loading conflicts...</div>
+              ) : conflicts.length > 0 ? (
+                conflicts.slice(0, 5).map((c: any) => (
+                  <div key={c.id} className="p-3 rounded-lg border hover:bg-muted/50">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-sm">{c.member_name}</div>
+                        <div className="text-xs text-muted-foreground mt-0.5">{c.matter}</div>
+                        <div className="text-[10px] text-muted-foreground mt-1">{formatDate(c.declared_at)}</div>
+                      </div>
+                      <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', STATUS_COLORS[c.status])}>{c.status}</span>
                     </div>
-                    <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', STATUS_COLORS[c.status])}>{c.status}</span>
+                    {c.resolution && (
+                      <div className="mt-2 text-xs text-emerald-500">Resolution: {c.resolution}</div>
+                    )}
                   </div>
-                  {c.resolution && (
-                    <div className="mt-2 text-xs text-emerald-500">Resolution: {c.resolution}</div>
-                  )}
-                </div>
-              ))}
+                ))
+              ) : (
+                <div className="text-xs text-muted-foreground/60">No conflict declarations</div>
+              )}
             </div>
           </div>
 
           <div className="apex-card p-5">
             <h3 className="font-semibold mb-4 flex items-center gap-2"><Shield className="h-4 w-4 text-red-500" /> Disciplinary Cases</h3>
             <div className="space-y-3">
-              {MOCK_DISCIPLINARY.map(d => (
-                <div key={d.id} className="p-3 rounded-lg border hover:bg-muted/50">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono text-xs text-muted-foreground">{d.caseNumber}</div>
-                      <div className="font-medium text-sm mt-0.5">{d.allegation}</div>
-                      {d.hearingDate && (
-                        <div className="text-xs text-blue-500 mt-1">Hearing: {formatDate(d.hearingDate)}</div>
-                      )}
-                      {d.determination && (
-                        <div className="text-xs text-emerald-500 mt-1">Outcome: {d.determination}</div>
-                      )}
+              {disciplinaryLoading ? (
+                <div className="text-xs text-muted-foreground/60">Loading cases...</div>
+              ) : disciplinary.length > 0 ? (
+                disciplinary.slice(0, 5).map((d: any) => (
+                  <div key={d.id} className="p-3 rounded-lg border hover:bg-muted/50">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-sm">{d.case_number}</div>
+                        <div className="text-xs text-muted-foreground mt-0.5">{d.member_name} — {d.allegation}</div>
+                        <div className="text-[10px] text-muted-foreground mt-1">{formatDate(d.created_at)}</div>
+                      </div>
+                      <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', STATUS_COLORS[d.status] || 'bg-muted text-muted-foreground')}>{d.status}</span>
                     </div>
+                    {d.hearing_date && (
+                      <div className="mt-2 text-xs text-blue-500">Hearing: {formatDate(d.hearing_date)}</div>
+                    )}
+                    {d.determination && (
+                      <div className="mt-2 text-xs text-emerald-500">Determination: {d.determination}</div>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <div className="text-xs text-muted-foreground/60">No disciplinary cases</div>
+              )}
+            </div>
+          </div>
                     <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', STATUS_COLORS[d.status])}>{d.status.replace(/_/g, ' ')}</span>
                   </div>
                 </div>

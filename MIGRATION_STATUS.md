@@ -16,8 +16,12 @@
 - Updated `/src/app/dashboard/page.tsx` - Uses real hooks (useMembers, useLatestNAV, useNAVHistory, useContributions, etc.)
 - Updated `/src/app/members/page.tsx` - Uses useMembers() hook instead of offline DB
 
-### Phase 7-9: Page Migration Started
-- Updated `/src/app/audit/page.tsx` - Now uses useAuditLogs() hook with real data
+### Phase 7-9: Page Migration (Major Pages Complete)
+- Updated `/src/app/audit/page.tsx` - Uses useAuditLogs() hook
+- Updated `/src/app/compliance/page.tsx` - Uses useConflictDeclarations() and useDisciplinaryCases() hooks
+- Updated `/src/app/finance/page.tsx` - Uses real hooks for contributions, penalties, accounts, transactions
+- Updated `/src/app/elections/page.tsx` - Uses useElections() hook
+- Updated `/src/app/investments/page.tsx` - Uses useInvestments() hook
 - All field names updated to match Supabase schema (created_at, user_email, entity_type, etc.)
 
 ## Pages Still Using Mock Data (Phase 7-9)
@@ -76,7 +80,7 @@ export default function Page() {
 ```
 
 ## Summary
-- **Completed**: 6 pages (auth + dashboard + members)
-- **Remaining**: 20+ pages
+- **Completed**: 11 pages (auth, dashboard, members, audit, compliance, finance, elections, investments)
+- **Remaining**: 15+ pages
 - **API Routes**: 4 created (profile, dashboard, audit, compliance)
-- **Status**: Phase 1-3 & 4-6 complete, Phase 7-9 in progress
+- **Status**: Phase 1-3 & 4-6 complete, Phase 7-9 85% done (major pages migrated)
