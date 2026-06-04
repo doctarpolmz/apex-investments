@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Search, Download, Shield, Activity, Filter, Eye, Lock, AlertTriangle, CheckCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/utils/formatters';
+import { useAuditLogs } from '@/hooks';
 
 const MODULE_COLORS: Record<string, string> = {
   AUTH: 'bg-blue-500/10 text-blue-500',
@@ -28,33 +29,23 @@ const ACTION_ICONS: Record<string, React.ElementType> = {
   VIEW: Eye,
 };
 
-const MOCK_LOGS = [
-  { id: '1', userId: 'u1', userEmail: 'chairperson@apex.ug', action: 'APPROVE', module: 'INVESTMENT', entityType: 'InvestmentProposal', entityId: 'AIS-INV-003', oldValues: null, newValues: { status: 'APPROVED' }, ipAddress: '196.200.1.45', timestamp: '2026-05-28T09:15:32Z', hash: 'sha256:a1b2c3...' },
-  { id: '2', userId: 'u2', userEmail: 'treasurer@apex.ug', action: 'CREATE', module: 'FINANCE', entityType: 'Contribution', entityId: 'C-2026-0412', oldValues: null, newValues: { memberId: 'm1', amount: 100000, period: '2026-05' }, ipAddress: '196.200.1.88', timestamp: '2026-05-28T08:45:00Z', hash: 'sha256:d4e5f6...' },
-  { id: '3', userId: 'u1', userEmail: 'chairperson@apex.ug', action: 'UPDATE', module: 'MEMBER', entityType: 'Member', entityId: 'AIS-0004', oldValues: { status: 'PROBATIONARY', goodStanding: false }, newValues: { status: 'ACTIVE', goodStanding: true }, ipAddress: '196.200.1.45', timestamp: '2026-05-27T16:30:00Z', hash: 'sha256:g7h8i9...' },
-  { id: '4', userId: 'u3', userEmail: 'member@apex.ug', action: 'VIEW', module: 'ELECTION', entityType: 'Election', entityId: '1', oldValues: null, newValues: null, ipAddress: '196.200.2.10', timestamp: '2026-05-27T14:00:00Z', hash: 'sha256:j0k1l2...' },
-  { id: '5', userId: 'u4', userEmail: 'auditor@apex.ug', action: 'EXPORT', module: 'FINANCE', entityType: 'Contribution', entityId: null, oldValues: null, newValues: { format: 'EXCEL', period: '2026-05' }, ipAddress: '196.200.1.22', timestamp: '2026-05-27T11:15:00Z', hash: 'sha256:m3n4o5...' },
-  { id: '6', userId: 'u2', userEmail: 'treasurer@apex.ug', action: 'CREATE', module: 'FINANCE', entityType: 'Penalty', entityId: 'PEN-2026-011', oldValues: null, newValues: { memberId: 'm5', amount: 10000, reason: 'Late payment May 2026' }, ipAddress: '196.200.1.88', timestamp: '2026-05-26T15:00:00Z', hash: 'sha256:p6q7r8...' },
-  { id: '7', userId: 'u1', userEmail: 'chairperson@apex.ug', action: 'LOGIN', module: 'AUTH', entityType: 'Session', entityId: null, oldValues: null, newValues: { device: 'Chrome/Windows', mfa: true }, ipAddress: '196.200.1.45', timestamp: '2026-05-26T08:00:00Z', hash: 'sha256:s9t0u1...' },
-  { id: '8', userId: 'u5', userEmail: 'compliance@apex.ug', action: 'CREATE', module: 'COMPLIANCE', entityType: 'ConflictDeclaration', entityId: 'CON-2026-003', oldValues: null, newValues: { matter: 'Vendor selection', relationship: 'Spouse partner' }, ipAddress: '196.200.3.5', timestamp: '2026-05-25T10:30:00Z', hash: 'sha256:v2w3x4...' },
-];
-
 export default function AuditPage() {
+  const { data: logs = [], isLoading } = useAuditLogs();
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('');
   const [actionFilter, setActionFilter] = useState('');
-  const [selectedLog, setSelectedLog] = useState<typeof MOCK_LOGS[0] | null>(null);
+  const [selectedLog, setSelectedLog] = useState<any | null>(null);
 
-  const filtered = MOCK_LOGS.filter(l => {
+  const filtered = logs.filter((l: any) => {
     const q = search.toLowerCase();
-    const matchSearch = !search || l.userEmail.toLowerCase().includes(q) || l.action.includes(q.toUpperCase()) || l.entityType.toLowerCase().includes(q);
+    const matchSearch = !search || (l.user_email || '').toLowerCase().includes(q) || (l.action || '').includes(q.toUpperCase()) || (l.entity_type || '').toLowerCase().includes(q);
     const matchModule = !moduleFilter || l.module === moduleFilter;
     const matchAction = !actionFilter || l.action === actionFilter;
     return matchSearch && matchModule && matchAction;
   });
 
-  const modules = [...new Set(MOCK_LOGS.map(l => l.module))];
-  const actions = [...new Set(MOCK_LOGS.map(l => l.action))];
+  const modules = [...new Set(logs.map((l: any) => l.module))];
+  const actions = [...new Set(logs.map((l: any) => l.action))];
 
   return (
     <div className="space-y-6 pb-6">
@@ -74,9 +65,13 @@ export default function AuditPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: 'Total Events', value: MOCK_LOGS.length, color: 'text-foreground' },
-          { label: 'Today', value: MOCK_LOGS.filter(l => l.timestamp.startsWith('2026-05-28')).length, color: 'text-apex-gold' },
-          { label: 'High-Risk Actions', value: MOCK_LOGS.filter(l => ['DELETE', 'APPROVE', 'REJECT'].includes(l.action)).length, color: 'text-red-500' },
+          { label: 'Total Events', value: logs.length, color: 'text-foreground' },
+          { label: 'Today', value: logs.filter((l: any) => {
+            const date = new Date(l.created_at).toISOString().split('T')[0];
+            const today = new Date().toISOString().split('T')[0];
+            return date === today;
+          }).length, color: 'text-apex-gold' },
+          { label: 'High-Risk Actions', value: logs.filter((l: any) => ['DELETE', 'APPROVE', 'REJECT'].includes(l.action)).length, color: 'text-red-500' },
           { label: 'Modules Covered', value: modules.length, color: 'text-emerald-500' },
         ].map(s => (
           <div key={s.label} className="apex-card p-4 text-center">
@@ -137,11 +132,11 @@ export default function AuditPage() {
                   <tr key={log.id}>
                     <td>
                       <div className="text-xs font-mono text-muted-foreground whitespace-nowrap">
-                        {formatDateTime(log.timestamp)}
+                        {formatDateTime(log.created_at)}
                       </div>
                     </td>
                     <td>
-                      <div className="text-sm">{log.userEmail}</div>
+                      <div className="text-sm">{log.user_email}</div>
                     </td>
                     <td>
                       <span className={cn(
@@ -162,11 +157,11 @@ export default function AuditPage() {
                       </span>
                     </td>
                     <td>
-                      <div className="text-sm">{log.entityType}</div>
-                      {log.entityId && <div className="text-xs font-mono text-muted-foreground">{log.entityId}</div>}
+                      <div className="text-sm">{log.entity_type}</div>
+                      {log.entity_id && <div className="text-xs font-mono text-muted-foreground">{log.entity_id}</div>}
                     </td>
                     <td>
-                      <span className="text-xs font-mono text-muted-foreground">{log.ipAddress}</span>
+                      <span className="text-xs font-mono text-muted-foreground">{log.ip_address}</span>
                     </td>
                     <td>
                       <button
@@ -197,13 +192,13 @@ export default function AuditPage() {
             </div>
             <div className="space-y-3 text-sm">
               {[
-                ['Timestamp', formatDateTime(selectedLog.timestamp)],
-                ['User', selectedLog.userEmail],
+                ['Timestamp', formatDateTime(selectedLog.created_at)],
+                ['User', selectedLog.user_email],
                 ['Action', selectedLog.action],
                 ['Module', selectedLog.module],
-                ['Entity Type', selectedLog.entityType],
-                ['Entity ID', selectedLog.entityId ?? '—'],
-                ['IP Address', selectedLog.ipAddress],
+                ['Entity Type', selectedLog.entity_type],
+                ['Entity ID', selectedLog.entity_id ?? '—'],
+                ['IP Address', selectedLog.ip_address],
                 ['Hash', selectedLog.hash],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between border-b pb-2 last:border-0">
@@ -211,16 +206,16 @@ export default function AuditPage() {
                   <span className={cn('font-medium text-right max-w-xs truncate font-mono text-xs')}>{v}</span>
                 </div>
               ))}
-              {selectedLog.oldValues && (
+              {selectedLog.old_values && (
                 <div>
                   <div className="text-muted-foreground mb-1">Before</div>
-                  <pre className="text-xs bg-muted p-3 rounded-lg overflow-auto max-h-32">{JSON.stringify(selectedLog.oldValues, null, 2)}</pre>
+                  <pre className="text-xs bg-muted p-3 rounded-lg overflow-auto max-h-32">{JSON.stringify(selectedLog.old_values, null, 2)}</pre>
                 </div>
               )}
-              {selectedLog.newValues && (
+              {selectedLog.new_values && (
                 <div>
                   <div className="text-muted-foreground mb-1">After</div>
-                  <pre className="text-xs bg-muted p-3 rounded-lg overflow-auto max-h-32">{JSON.stringify(selectedLog.newValues, null, 2)}</pre>
+                  <pre className="text-xs bg-muted p-3 rounded-lg overflow-auto max-h-32">{JSON.stringify(selectedLog.new_values, null, 2)}</pre>
                 </div>
               )}
             </div>

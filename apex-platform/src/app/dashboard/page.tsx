@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   Users, DollarSign, TrendingUp, Vote, Calendar,
   AlertTriangle, ArrowUpRight, ArrowDownRight, Activity,
@@ -10,58 +10,21 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
 } from 'recharts';
 import { useAuthStore } from '@/store';
+import {
+  useMembers,
+  useLatestNAV,
+  useNAVHistory,
+  useContributions,
+  useInvestments,
+  useMeetings,
+  useElections,
+  usePenalties,
+} from '@/hooks';
 import { formatCurrency, formatCompactCurrency, formatPercent } from '@/utils/formatters';
 import { categoryColor } from '@/utils/formatters';
 import type { DashboardMetrics } from '@/types';
 import { cn } from '@/lib/utils';
-
-// Mock data for demo
-const MOCK_METRICS: DashboardMetrics = {
-  totalMembers: 20,
-  activeMembers: 17,
-  totalNAV: 36_500_000,
-  totalUnitsIssued: 365,
-  currentUnitValue: 100_000,
-  totalContributionsThisMonth: 1_700_000,
-  pendingPenalties: 350_000,
-  pendingInvestmentProposals: 3,
-  upcomingMeetings: 2,
-  openElections: 1,
-  portfolioGrowth: 12.4,
-  membershipGrowth: 5.3,
-};
-
-const MOCK_NAV_TREND = [
-  { month: 'Jan', nav: 22000000 },
-  { month: 'Feb', nav: 26500000 },
-  { month: 'Mar', nav: 29000000 },
-  { month: 'Apr', nav: 33000000 },
-  { month: 'May', nav: 36500000 },
-];
-
-const MOCK_CONTRIBUTIONS = [
-  { month: 'Jan', amount: 1400000, target: 2000000 },
-  { month: 'Feb', amount: 1800000, target: 2000000 },
-  { month: 'Mar', amount: 1600000, target: 2000000 },
-  { month: 'Apr', amount: 1900000, target: 2000000 },
-  { month: 'May', amount: 1700000, target: 2000000 },
-];
-
-const MOCK_PORTFOLIO = [
-  { category: 'TREASURY_BOND', value: 15000000 },
-  { category: 'FIXED_DEPOSIT', value: 8000000 },
-  { category: 'REAL_ESTATE_URBAN', value: 7500000 },
-  { category: 'AGRIBUSINESS', value: 4000000 },
-  { category: 'TREASURY_BILL', value: 2000000 },
-];
-
-const MOCK_RECENT_ACTIVITY = [
-  { id: 1, type: 'contribution', text: 'Contribution confirmed for David Kamya — May 2026', time: '2h ago', color: 'text-emerald-500' },
-  { id: 2, type: 'election', text: 'Election "2026 Chairperson Election" opened for voting', time: '4h ago', color: 'text-blue-500' },
-  { id: 3, type: 'investment', text: 'Investment proposal AIS-INV-003 approved by committee', time: '1d ago', color: 'text-apex-gold' },
-  { id: 4, type: 'member', text: 'New member application received from Jane Amara', time: '1d ago', color: 'text-purple-500' },
-  { id: 5, type: 'penalty', text: 'Penalty waiver approved for Robert Ssemakula', time: '2d ago', color: 'text-amber-500' },
-];
+import { getCurrentPeriod } from '@/utils/calculations';
 
 interface MetricCardProps {
   title: string;
@@ -113,9 +76,115 @@ const CUSTOM_TOOLTIP = ({ active, payload, label }: { active?: boolean; payload?
 
 export default function DashboardPage() {
   const { user } = useAuthStore();
-  const [metrics] = useState<DashboardMetrics>(MOCK_METRICS);
 
-  const totalPortfolio = MOCK_PORTFOLIO.reduce((s, i) => s + i.value, 0);
+  // Fetch real data from hooks
+  const { data: members = [], isLoading: membersLoading } = useMembers();
+  const { data: latestNav } = useLatestNAV();
+  const { data: navHistory = [] } = useNAVHistory();
+  const { data: contributions = [] } = useContributions(getCurrentPeriod());
+  const { data: investments = [] } = useInvestments();
+  const { data: meetings = [] } = useMeetings();
+  const { data: elections = [] } = useElections();
+  const { data: penalties = [] } = usePenalties();
+
+  // Calculate metrics from real data
+  const metrics = useMemo<DashboardMetrics>(() => {
+    const activeMembers = members.filter(m => m.status === 'ACTIVE').length;
+    const totalMembers = members.length;
+    const totalNAV = latestNav?.totalValue ?? 0;
+    const currentUnitValue = latestNav?.unitValue ?? 100000;
+    const totalUnitsIssued = latestNav?.totalUnits ?? 0;
+    
+    // This month's contributions
+    const thisMonthContribs = contributions
+      .filter(c => c.paymentDate && new Date(c.paymentDate).getMonth() === new Date().getMonth())
+      .reduce((sum, c) => sum + (c.amount || 0), 0);
+
+    // Pending penalties
+    const pendingPenalties = penalties
+      .filter(p => p.status === 'PENDING' || p.status === 'APPLIED')
+      .reduce((sum, p) => sum + (p.amount || 0), 0);
+
+    // Pending investment proposals
+    const pendingInvestmentProposals = investments
+      .filter(inv => inv.status === 'PROPOSED' || inv.status === 'PENDING_APPROVAL')
+      .length;
+
+    // Upcoming meetings
+    const upcomingMeetings = meetings
+      .filter(m => m.scheduledDate && new Date(m.scheduledDate) > new Date())
+      .length;
+
+    // Open elections
+    const openElections = elections
+      .filter(e => e.status === 'OPEN' || e.status === 'VOTING')
+      .length;
+
+    // Calculate growth rates based on NAV history
+    let portfolioGrowth = 0;
+    if (navHistory.length >= 2) {
+      const current = navHistory[0]?.totalValue ?? 0;
+      const previous = navHistory[navHistory.length - 1]?.totalValue ?? 0;
+      portfolioGrowth = previous > 0 ? ((current - previous) / previous) * 100 : 0;
+    }
+
+    let membershipGrowth = 0;
+    // Membership growth can be calculated from historical member data if available
+
+    return {
+      totalMembers,
+      activeMembers,
+      totalNAV,
+      totalUnitsIssued,
+      currentUnitValue,
+      totalContributionsThisMonth: thisMonthContribs,
+      pendingPenalties,
+      pendingInvestmentProposals,
+      upcomingMeetings,
+      openElections,
+      portfolioGrowth,
+      membershipGrowth,
+    };
+  }, [members, latestNav, navHistory, contributions, penalties, investments, meetings, elections]);
+
+  // Format NAV trend for chart
+  const navTrendData = useMemo(() => {
+    return navHistory
+      .slice(0, 5)
+      .reverse()
+      .map((nav, idx) => ({
+        month: new Date(nav.recordDate).toLocaleDateString('en-US', { month: 'short' }),
+        nav: nav.totalValue,
+      }));
+  }, [navHistory]);
+
+  // Format contributions by month
+  const contributionsData = useMemo(() => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+    return months.map(month => ({
+      month,
+      amount: contributions
+        .filter(c => new Date(c.paymentDate).toLocaleDateString('en-US', { month: 'short' }) === month)
+        .reduce((sum, c) => sum + (c.amount || 0), 0),
+      target: 2000000,
+    })).slice(0, 5);
+  }, [contributions]);
+
+  // Portfolio allocation (would need investment breakdown data)
+  const portfolioData = useMemo(() => {
+    // For now, using placeholder data - in production, aggregate by investment type
+    return investments
+      .reduce((acc: Record<string, number>, inv) => {
+        const category = inv.category || 'OTHER';
+        acc[category] = (acc[category] || 0) + (inv.amount || 0);
+        return acc;
+      }, {})
+      .map(([category, value]) => ({ category, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 5);
+  }, [investments]);
+
+  const totalPortfolio = portfolioData.reduce((s, i) => s + i.value, 0);
 
   return (
     <div className="space-y-6 pb-6">
@@ -188,7 +257,7 @@ export default function DashboardPage() {
             <span className="text-xs text-emerald-500 font-medium">+{formatPercent(metrics.portfolioGrowth, 1)}</span>
           </div>
           <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={MOCK_NAV_TREND}>
+            <AreaChart data={navTrendData.length > 0 ? navTrendData : [{ month: 'Loading...', nav: 0 }]}>
               <defs>
                 <linearGradient id="navGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#C9A84C" stopOpacity={0.3} />
@@ -210,8 +279,8 @@ export default function DashboardPage() {
           <p className="text-xs text-muted-foreground mb-4">By asset category</p>
           <ResponsiveContainer width="100%" height={140}>
             <PieChart>
-              <Pie data={MOCK_PORTFOLIO} dataKey="value" cx="50%" cy="50%" outerRadius={60} strokeWidth={0}>
-                {MOCK_PORTFOLIO.map((entry) => (
+              <Pie data={portfolioData.length > 0 ? portfolioData : [{ category: 'NO_DATA', value: 1 }]} dataKey="value" cx="50%" cy="50%" outerRadius={60} strokeWidth={0}>
+                {portfolioData.map((entry) => (
                   <Cell key={entry.category} fill={categoryColor(entry.category)} />
                 ))}
               </Pie>
@@ -219,19 +288,23 @@ export default function DashboardPage() {
             </PieChart>
           </ResponsiveContainer>
           <div className="space-y-1.5 mt-2">
-            {MOCK_PORTFOLIO.map(item => (
-              <div key={item.category} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: categoryColor(item.category) }} />
-                  <span className="text-muted-foreground truncate max-w-[120px]">
-                    {item.category.replace(/_/g, ' ')}
+            {portfolioData.length > 0 ? (
+              portfolioData.map(item => (
+                <div key={item.category} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: categoryColor(item.category) }} />
+                    <span className="text-muted-foreground truncate max-w-[120px]">
+                      {item.category.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <span className="font-medium">
+                    {totalPortfolio > 0 ? ((item.value / totalPortfolio) * 100).toFixed(1) : '0'}%
                   </span>
                 </div>
-                <span className="font-medium">
-                  {((item.value / totalPortfolio) * 100).toFixed(1)}%
-                </span>
-              </div>
-            ))}
+              ))
+            ) : (
+              <div className="text-xs text-muted-foreground/60">No investment data available</div>
+            )}
           </div>
         </div>
       </div>
@@ -242,7 +315,7 @@ export default function DashboardPage() {
           <h3 className="font-semibold mb-1">Monthly Contributions</h3>
           <p className="text-xs text-muted-foreground mb-4">Actual vs target</p>
           <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={MOCK_CONTRIBUTIONS} barGap={4}>
+            <BarChart data={contributionsData.length > 0 ? contributionsData : [{ month: 'Loading...', amount: 0, target: 0 }]} barGap={4}>
               <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border" />
               <XAxis dataKey="month" tick={{ fontSize: 11 }} />
               <YAxis tick={{ fontSize: 11 }} tickFormatter={v => `${(v / 1_000_000).toFixed(1)}M`} />
@@ -261,15 +334,23 @@ export default function DashboardPage() {
             <Activity className="h-4 w-4 text-muted-foreground" />
           </div>
           <div className="space-y-4">
-            {MOCK_RECENT_ACTIVITY.map(item => (
-              <div key={item.id} className="flex gap-3 text-sm">
-                <div className={cn('mt-0.5 h-2 w-2 rounded-full flex-shrink-0', item.color.replace('text-', 'bg-'))} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-muted-foreground text-xs leading-relaxed line-clamp-2">{item.text}</p>
-                  <span className="text-[10px] text-muted-foreground/50">{item.time}</span>
+            {contributions.slice(0, 5).length > 0 ? (
+              contributions.slice(0, 5).map((contrib, idx) => (
+                <div key={idx} className="flex gap-3 text-sm">
+                  <div className="mt-0.5 h-2 w-2 rounded-full flex-shrink-0 bg-emerald-500" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-muted-foreground text-xs leading-relaxed line-clamp-2">
+                      Contribution of {formatCurrency(contrib.amount)} {contrib.memberName && `for ${contrib.memberName}`}
+                    </p>
+                    <span className="text-[10px] text-muted-foreground/50">
+                      {contrib.paymentDate ? new Date(contrib.paymentDate).toLocaleDateString() : 'Unknown date'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            ) : (
+              <div className="text-xs text-muted-foreground/60">No recent activity</div>
+            )}
           </div>
         </div>
       </div>
