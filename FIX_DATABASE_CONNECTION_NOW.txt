@@ -1,0 +1,117 @@
+================================================================================
+DATABASE CONNECTION ERROR - QUICK FIX
+================================================================================
+
+YOUR ERROR:
+  Error: P1001: Can't reach database server at `aws-0-eu-west-1.pooler.supabase.com:6543`
+
+ROOT CAUSE:
+  Missing .env.local file with database credentials
+
+================================================================================
+INSTANT FIX - 3 STEPS
+================================================================================
+
+STEP 1: Create .env.local file
+  Location: G:\apex-investment-syndicate-platform-FINAL\apex-investments\apex-platform\.env.local
+  
+  Open text editor (VS Code) and create new file called .env.local
+
+STEP 2: Get Credentials from Supabase
+  1. Go to https://app.supabase.com
+  2. Select your project
+  3. Click "Connect" (top right)
+  4. Copy the connection string
+  5. Click Settings → API for Anon Key
+
+STEP 3: Fill in .env.local
+  DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require"
+  NEXT_PUBLIC_SUPABASE_URL="https://YOUR_PROJECT_ID.supabase.co"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY="YOUR_ANON_KEY"
+  NODE_ENV="development"
+
+================================================================================
+THEN RUN THESE COMMANDS
+================================================================================
+
+Open terminal in apex-platform folder:
+
+  1. npx prisma db pull
+  2. npx prisma migrate deploy
+  3. npx prisma db seed
+  4. npm run dev
+
+================================================================================
+FILES CREATED FOR YOU
+================================================================================
+
+1. DATABASE_CONNECTION_GUIDE.md (271 lines)
+   - Detailed step-by-step instructions
+   - Screenshots and examples
+   - Common mistakes + fixes
+
+2. SETUP_ENV_VISUAL.md (196 lines)
+   - Visual step-by-step guide
+   - Quick reference table
+   - Checklist
+
+3. .env.local.example
+   - Template file with instructions
+   - Copy to .env.local and fill in values
+
+================================================================================
+WHAT YOU NEED TO DO
+================================================================================
+
+RIGHT NOW:
+  1. Read: SETUP_ENV_VISUAL.md (5 minutes)
+  2. Create: .env.local file in apex-platform folder
+  3. Fill: Your Supabase credentials
+  4. Run: npx prisma db pull (test connection)
+
+IF IT WORKS:
+  5. Run: npx prisma migrate deploy
+  6. Run: npx prisma db seed
+  7. Run: npm run dev
+  8. Visit: http://localhost:3000
+
+IF IT STILL FAILS:
+  - Re-read: DATABASE_CONNECTION_GUIDE.md
+  - Check: .env.local has no spaces or brackets
+  - Verify: Password is correct from Supabase
+
+================================================================================
+KEY POINTS
+================================================================================
+
+✓ File must be named .env.local (with dot at start)
+✓ Location: apex-platform/.env.local
+✓ DATABASE_URL must end with ?sslmode=require
+✓ Replace YOUR_PASSWORD with ACTUAL password (no brackets)
+✓ Use port 6543 (pooler) NOT 5432
+✓ Anon key is public, safe to use in NEXT_PUBLIC_* variables
+✓ Do NOT commit .env.local to Git
+
+================================================================================
+EXAMPLE .env.local (WITH REAL VALUES)
+================================================================================
+
+DATABASE_URL="postgresql://postgres:myPassword123@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require"
+NEXT_PUBLIC_SUPABASE_URL="https://myproject123.supabase.co"
+NEXT_PUBLIC_SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+NODE_ENV="development"
+
+================================================================================
+NEXT STEPS
+================================================================================
+
+1. Create .env.local (follow SETUP_ENV_VISUAL.md)
+2. Run migrations (npx prisma migrate deploy)
+3. Seed database (npx prisma db seed)
+4. Start dev server (npm run dev)
+5. Create test user in Supabase Auth
+6. Log in to your app!
+
+Status: READY TO FIX ✓
+
+================================================================================
