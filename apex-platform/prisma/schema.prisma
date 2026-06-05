@@ -17,24 +17,24 @@ datasource db {
 model User {
   id                String    @id @default(uuid())
   email             String    @unique
-  supabaseId        String?   @unique // Supabase Auth user ID for Supabase Auth integration
-  passwordHash      String?
-  fullName          String
+  supabaseId        String?   @unique @map("supabaseId") // Supabase Auth user ID
+  passwordHash      String?   @map("password_hash") // Legacy field, use Supabase Auth instead
+  fullName          String    @map("full_name")
   phone             String?
-  avatarUrl         String?
-  roleId            String
+  avatarUrl         String?   @map("avatar_url")
+  roleId            String    @map("role_id")
   role              Role      @relation(fields: [roleId], references: [id])
-  memberId          String?   @unique
+  memberId          String?   @unique @map("member_id")
   member            Member?   @relation(fields: [memberId], references: [id])
-  isActive          Boolean   @default(true)
-  isVerified        Boolean   @default(false)
-  mfaEnabled        Boolean   @default(false)
-  mfaSecret         String?
-  lastLoginAt       DateTime?
-  lastLoginIp       String?
-  deviceFingerprint String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  isActive          Boolean   @default(true) @map("is_active")
+  isVerified        Boolean   @default(false) @map("is_verified")
+  mfaEnabled        Boolean   @default(false) @map("mfa_enabled")
+  mfaSecret         String?   @map("mfa_secret")
+  lastLoginAt       DateTime? @map("last_login_at")
+  lastLoginIp       String?   @map("last_login_ip")
+  deviceFingerprint String?   @map("device_fingerprint")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   sessions          Session[]
   auditLogs         AuditLog[]
