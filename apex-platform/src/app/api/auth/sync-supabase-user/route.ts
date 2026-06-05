@@ -1,132 +1,159 @@
 /**
- * API Route: Sync Supabase Auth user to app database
+ * POST /api/auth/sync-supabase-user
+ * 
+ * Synchronizes Supabase Auth user with the app database.
  * 
  * This endpoint:
- * 1. Receives a Supabase-authenticated user + token
- * 2. Creates/updates them in the app's user database
- * 3. Returns the user profile + app JWT token
+ * 1. Receives authenticated user from Supabase + JWT token
+ * 2. Finds or creates user in PostgreSQL via Prisma
+ * 3. Returns user profile + permissions for session management
  * 
- * Called from the login page after Supabase Auth succeeds.
+ * Called automatically after successful Supabase Auth login.
+ * 
+ * Request Body:
+ * {
+ *   "supabaseUserId": "uuid",
+ *   "email": "user@example.com",
+ *   "fullName": "User Name" (optional),
+ *   "accessToken": "jwt_token_from_supabase"
+ * }
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import * as jwt from 'jsonwebtoken';
 import { prisma } from '@/lib/prisma';
 import { ROLE_PERMISSIONS } from '@/lib/auth';
-import type { UserRole } from '@/types';
+import type { UserRole, AuthUser } from '@/types';
 
 interface SyncRequest {
   supabaseUserId: string;
   email: string;
+  fullName?: string;
   accessToken: string;
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as SyncRequest;
-    const { supabaseUserId, email, accessToken } = body;
+    const { supabaseUserId, email, fullName, accessToken } = body;
 
+    // Validate required fields
     if (!supabaseUserId || !email || !accessToken) {
-      console.error('❌ Sync endpoint: Missing required fields', { supabaseUserId, email });
+      console.error('[v0] Sync: Missing required fields', { supabaseUserId, email });
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: 'Missing required fields: supabaseUserId, email, accessToken' },
         { status: 400 }
       );
     }
 
-    console.log('🔄 Syncing Supabase user:', email);
+    console.log('[v0] Syncing Supabase user:', email);
 
-    // Step 1: Find or create user in app database
+    // Step 1: Try to find existing user by email
     let user = await prisma.user.findUnique({
       where: { email },
-      include: { role: true, member: true },
+      include: { role: { include: { permissions: { include: { permission: true } } } } },
     });
 
     if (!user) {
-      console.log('📝 User not found, creating new user:', email);
-      
-      // Create new user with Supabase ID and default ACTIVE_MEMBER role
+      console.log('[v0] User not found, creating new user:', email);
+
+      // Get default role
+      const defaultRole = await prisma.role.findFirst({
+        where: { name: 'ACTIVE_MEMBER' },
+      });
+
+      if (!defaultRole) {
+        console.error('[v0] Default role ACTIVE_MEMBER not found. Database may not be seeded.');
+        return NextResponse.json(
+          { error: 'System configuration error: default role not found' },
+          { status: 500 }
+        );
+      }
+
+      // Create new user
       user = await prisma.user.create({
         data: {
           email,
           supabaseId: supabaseUserId,
-          fullName: email.split('@')[0], // Fallback to email prefix
+          fullName: fullName || email.split('@')[0],
           isActive: true,
           lastLoginAt: new Date(),
-          lastLoginIp: req.headers.get('x-forwarded-for') ?? 'unknown',
-          // Link to default ACTIVE_MEMBER role (you may need to adjust this)
-          role: { connect: { name: 'ACTIVE_MEMBER' } },
+          lastLoginIp: req.headers.get('x-forwarded-for') || 'unknown',
+          roleId: defaultRole.id,
         },
-        include: { role: true, member: true },
+        include: { role: { include: { permissions: { include: { permission: true } } } } },
       });
-      console.log('✅ User created:', { id: user.id, email });
+
+      console.log('[v0] User created:', { id: user.id, email });
     } else {
-      console.log('✅ User found, updating last login:', email);
-      
-      // Update last login
+      console.log('[v0] User found, updating last login:', email);
+
+      // Update existing user's login info and ensure supabaseId is set
       user = await prisma.user.update({
         where: { id: user.id },
         data: {
-          supabaseId: supabaseUserId, // Ensure Supabase ID is stored
+          supabaseId: supabaseUserId,
           lastLoginAt: new Date(),
-          lastLoginIp: req.headers.get('x-forwarded-for') ?? 'unknown',
+          lastLoginIp: req.headers.get('x-forwarded-for') || 'unknown',
         },
-        include: { role: true, member: true },
+        include: { role: { include: { permissions: { include: { permission: true } } } } },
       });
     }
 
-    // Step 2: Generate app JWT token
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret) {
-      console.error('❌ JWT_SECRET not configured in environment');
+    // Step 2: Build permissions array from role
+    const userPermissions = user.role.permissions.map(rp => {
+      const { module, action } = rp.permission;
+      return `${module}:${action}`;
+    });
+
+    const userRole = (user.role?.name ?? 'VIEWER') as UserRole;
+
+    // Step 3: Build AuthUser response
+    const authUser: AuthUser = {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: userRole,
+      mfaEnabled: user.mfaEnabled,
+      permissions: userPermissions,
+      supabaseId: supabaseUserId,
+      memberId: user.memberId || undefined,
+    };
+
+    console.log('[v0] Sync complete for user:', email);
+
+    return NextResponse.json({
+      user: authUser,
+      token: accessToken, // Return Supabase token for session storage
+    });
+  } catch (error) {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    console.error('[v0] Sync error:', errorMsg);
+
+    // Provide helpful error messages for common issues
+    if (errorMsg.includes('Connection refused') || errorMsg.includes('ECONNREFUSED')) {
       return NextResponse.json(
-        { error: 'Server configuration error' },
-        { status: 500 }
+        { error: 'Database connection failed. Check DATABASE_URL in .env.local' },
+        { status: 503 }
       );
     }
 
-    const appToken = jwt.sign(
-      {
-        sub: user.id,
-        email: user.email,
-        supabaseId: supabaseUserId,
-        role: user.role?.name || 'VIEWER',
-      },
-      jwtSecret,
-      { expiresIn: '7d' }
-    );
+    if (errorMsg.includes('SSL') || errorMsg.includes('certificate')) {
+      return NextResponse.json(
+        { error: 'SSL connection error. Ensure ?sslmode=require in DATABASE_URL' },
+        { status: 503 }
+      );
+    }
 
-    const userRole = (user.role?.name ?? 'VIEWER') as UserRole;
-    const userPermissions = ROLE_PERMISSIONS[userRole] ?? [];
+    if (errorMsg.includes('ENOTFOUND') || errorMsg.includes('getaddrinfo')) {
+      return NextResponse.json(
+        { error: 'Cannot resolve database host. Check DATABASE_URL hostname' },
+        { status: 503 }
+      );
+    }
 
-    console.log('✅ Sync complete, returning user profile', {
-      id: user.id,
-      email: user.email,
-      role: userRole,
-    });
-
-    // Step 3: Return user profile + app token
-    return NextResponse.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: userRole,
-        memberId: user.memberId,
-        avatarUrl: user.avatarUrl,
-        mfaEnabled: user.mfaEnabled,
-        permissions: userPermissions,
-        supabaseId: supabaseUserId,
-      },
-      token: appToken,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error('❌ Sync error:', message);
-
-    // Don't expose internal errors to client
+    // Generic error
     return NextResponse.json(
-      { error: 'Login synchronization failed. Please try again.' },
+      { error: 'Failed to sync user. Please try again.' },
       { status: 500 }
     );
   }
