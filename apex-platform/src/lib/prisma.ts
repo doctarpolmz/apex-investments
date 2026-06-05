@@ -1,38 +1,26 @@
-// Ensure Prisma uses the binary engine when running locally (Prisma v7+)
-if (!process.env.PRISMA_CLIENT_ENGINE_TYPE) {
-  process.env.PRISMA_CLIENT_ENGINE_TYPE = 'binary';
+import { PrismaClient } from '@prisma/client';
+
+const globalForPrisma = global as unknown as { prisma: PrismaClient };
+
+/**
+ * Prisma Client Configuration
+ * 
+ * Connection Flow:
+ * 1. App connects to Supabase Pooler (postgres://... port 6543)
+ * 2. Pooler manages connection pooling automatically
+ * 3. Uses PostgreSQL binary engine (default, no adapter needed)
+ * 4. Singleton pattern prevents connection exhaustion in dev
+ */
+export const prisma =
+  globalForPrisma.prisma ||
+  new PrismaClient({
+    // Log queries in development, errors only in production
+    log: process.env.NODE_ENV === 'development' 
+      ? ['query', 'error', 'warn'] 
+      : ['error'],
+  });
+
+// Prevent multiple Prisma instances in development hot reloads
+if (process.env.NODE_ENV !== 'production') {
+  globalForPrisma.prisma = prisma;
 }
-
-const { PrismaClient } = require('@prisma/client');
-
-// Try to load the official Postgres adapter for Prisma v7+ when available
-let PrismaAdapterFactory: any = null;
-try {
-  PrismaAdapterFactory = require('@prisma/adapter-pg').PrismaPg;
-} catch (e) {
-  // adapter not installed — we'll fall back to default constructor
-}
-
-function createPrismaClient(opts: any = {}) {
-  if (PrismaAdapterFactory && process.env.DATABASE_URL) {
-    const adapter = new PrismaAdapterFactory({ connectionString: process.env.DATABASE_URL });
-    return new PrismaClient({ ...opts, adapter });
-  }
-
-  return new PrismaClient(opts);
-}
-
-let prisma: any;
-
-if (process.env.NODE_ENV === 'production') {
-  prisma = createPrismaClient();
-} else {
-  // Reuse prisma instance in development to avoid connection pool exhaustion
-  const globalForPrisma = global as unknown as { prisma: any };
-  if (!globalForPrisma.prisma) {
-    globalForPrisma.prisma = createPrismaClient({ log: ['query'] });
-  }
-  prisma = globalForPrisma.prisma;
-}
-
-export { prisma };
