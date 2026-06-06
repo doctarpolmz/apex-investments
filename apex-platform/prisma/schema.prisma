@@ -1070,7 +1070,7 @@ model AuditLog {
   timestamp  DateTime @default(now())
   hash       String?  // tamper detection
 
-  @@index([userId, timestamp])
+  @@index([userId])
   @@index([action, module])
   @@map("audit_logs")
 }
