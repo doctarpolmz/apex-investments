@@ -9,21 +9,34 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const status = searchParams.get('status');
     const search = searchParams.get('search');
-    const page = parseInt(searchParams.get('page') ?? '1');
-    const limit = parseInt(searchParams.get('limit') ?? '50');
+    
+    // Validate pagination parameters with limits
+    const page = Math.max(1, Math.min(1000, parseInt(searchParams.get('page') ?? '1')));
+    const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') ?? '50'))); // Max 500 per page
     const offset = (page - 1) * limit;
+
+    // Sanitize search input
+    let searchQuery = search ? String(search).trim().substring(0, 200) : '';
 
     let query = supabase
       .from('members')
-      .select('*, kyc:member_kyc(kyc_status), units(units)', { count: 'exact' })
+      .select('id, member_number, full_name, email, phone, status, good_standing, join_date, created_at', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (status) query = query.eq('status', status);
-    if (search) query = query.or(`full_name.ilike.%${search}%,email.ilike.%${search}%,member_number.ilike.%${search}%`);
+    if (searchQuery) {
+      // Use safe pattern matching
+      query = query.or(
+        `full_name.ilike.%${searchQuery.replace(/[%_]/g, '\\$&')}%,email.ilike.%${searchQuery.replace(/[%_]/g, '\\$&')}%,member_number.ilike.%${searchQuery.replace(/[%_]/g, '\\$&')}%`
+      );
+    }
 
     const { data, error, count } = await query;
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) {
+      console.error('Members query error:', error);
+      return NextResponse.json({ error: 'Failed to fetch members' }, { status: 400 });
+    }
 
     return NextResponse.json({
       data,
@@ -32,7 +45,8 @@ export async function GET(req: NextRequest) {
       limit,
       totalPages: Math.ceil((count ?? 0) / limit),
     });
-  } catch {
+  } catch (err) {
+    console.error('Members endpoint error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
