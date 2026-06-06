@@ -83,10 +83,3 @@ main()
     await prisma.$disconnect();
     process.exit(1);
   });
-
-  memberData.slice(0, 6).forEach(m => console.log(`   ${m.role.padEnd(20)} → ${m.email}`));
-}
-
-main()
-  .catch((e) => { console.error('❌ Seed failed:', e); process.exit(1); })
-  .finally(async () => { await prisma.$disconnect(); });
