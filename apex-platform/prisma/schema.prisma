@@ -149,6 +149,9 @@ model Member {
   investmentProposals   InvestmentProposal[]
   dividendPayments      DividendPayment[]
 
+  @@index([status])
+  @@index([joinDate])
+  @@index([goodStanding])
   @@map("members")
 }
 
@@ -532,6 +535,7 @@ model Vote {
   castedAt     DateTime         @default(now())
 
   @@unique([electionId, positionId, voterId])
+  @@index([electionId, voterId])
   @@map("votes")
 }
 
@@ -564,6 +568,8 @@ model Contribution {
 
   transaction     Transaction?
 
+  @@index([memberId, period])
+  @@index([status])
   @@map("contributions")
 }
 
@@ -1064,6 +1070,8 @@ model AuditLog {
   timestamp  DateTime @default(now())
   hash       String?  // tamper detection
 
+  @@index([userId, timestamp])
+  @@index([action, module])
   @@map("audit_logs")
 }
 

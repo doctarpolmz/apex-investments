@@ -39,7 +39,26 @@ export async function POST(req: NextRequest) {
     // MFA check
     if (user.mfaEnabled) {
       if (!mfaToken) return NextResponse.json({ error: 'MFA_REQUIRED' }, { status: 428 });
-      // TODO: Validate MFA token against user.mfaSecret
+      
+      // Validate TOTP token using otpauth
+      try {
+        const OTPAuth = require('otpauth');
+        const totp = new OTPAuth.TOTP({
+          issuer: 'APEX',
+          label: user.email,
+          secret: user.mfaSecret,
+          period: 30,
+        });
+        
+        // Validate with 1-step window (±30 seconds)
+        const delta = totp.validate({ token: mfaToken, window: 1 });
+        if (delta === null) {
+          return NextResponse.json({ error: 'Invalid or expired MFA token' }, { status: 401 });
+        }
+      } catch (err) {
+        console.error('MFA validation error:', err);
+        return NextResponse.json({ error: 'MFA validation failed' }, { status: 500 });
+      }
     }
 
     // Update last login

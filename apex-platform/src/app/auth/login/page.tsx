@@ -19,12 +19,8 @@ export default function LoginPage() {
   // Show environment status on mount
   useEffect(() => {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     
-    if (supabaseUrl) {
-      const urlPreview = supabaseUrl.replace(/^https:\/\//, '').split('.')[0];
-      setDebugInfo(`✓ Supabase configured (${urlPreview}...)`);
-    } else {
+    if (!supabaseUrl) {
       setError('❌ FATAL: Supabase not configured. Check .env.local');
     }
   }, []);
@@ -35,19 +31,14 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      console.log('🔐 Login attempt:', { email });
       const { user, token } = await signInWithSupabaseAuth(email, password);
-      
-      console.log('✅ Login successful:', { id: user.id, email: user.email });
       setUser(user);
       setToken(token);
-      
       router.push('/dashboard');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
-      console.error('❌ Login error:', msg);
       
-      // Provide helpful error messages
+      // Provide helpful error messages without exposing technical details
       if (msg.includes('Invalid login credentials')) {
         setError('Invalid email or password. Please check and try again.');
       } else if (msg.includes('Email not confirmed')) {
@@ -57,7 +48,7 @@ export default function LoginPage() {
       } else if (msg.includes('too many')) {
         setError('Too many login attempts. Please try again later.');
       } else {
-        setError(msg);
+        setError('Login failed. Please try again.');
       }
     } finally {
       setLoading(false);
