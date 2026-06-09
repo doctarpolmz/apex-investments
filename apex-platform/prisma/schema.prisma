@@ -49,7 +49,6 @@ model Role {
   name        String       @unique
   description String?
   level       Int          @default(0)
-  createdAt   DateTime     @default(now())
 
   users       User[]
   permissions RolePermission[]
