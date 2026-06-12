@@ -21,7 +21,12 @@ CREATE INDEX IF NOT EXISTS idx_attendance_member_id ON attendance(member_id);
 
 -- Ensure createdAt column in roles table has proper name mapping
 -- (The schema uses 'createdAt' but SQL may have 'created_at')
-ALTER TABLE roles RENAME COLUMN IF EXISTS "createdAt" TO "created_at";
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='roles' AND column_name='createdAt') THEN
+    ALTER TABLE roles RENAME COLUMN "createdAt" TO "created_at";
+  END IF;
+END $$;
 
 -- Add missing columns if they don't exist
 ALTER TABLE users ADD COLUMN IF NOT EXISTS supabase_id UUID UNIQUE;
