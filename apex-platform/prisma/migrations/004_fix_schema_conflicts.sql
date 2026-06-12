@@ -11,8 +11,8 @@ CREATE INDEX IF NOT EXISTS idx_contributions_member_id ON contributions(member_i
 CREATE INDEX IF NOT EXISTS idx_contributions_status ON contributions(status);
 CREATE INDEX IF NOT EXISTS idx_penalties_member_id ON penalties(member_id);
 CREATE INDEX IF NOT EXISTS idx_units_member_id ON units(member_id);
-CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions("accountId");
-CREATE INDEX IF NOT EXISTS idx_transactions_contribution_id ON transactions("contributionId");
+CREATE INDEX IF NOT EXISTS idx_transactions_account_id ON transactions(account_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_contribution_id ON transactions(contribution_id);
 CREATE INDEX IF NOT EXISTS idx_votes_election_id ON votes(election_id);
 CREATE INDEX IF NOT EXISTS idx_votes_voter_id ON votes(voter_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_meeting_id ON attendance(meeting_id);
