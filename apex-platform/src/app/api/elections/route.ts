@@ -1,38 +1,64 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
-import { createElectionSchema } from '@/lib/validators';
+import { prisma } from '@/lib/prisma';
 import { generateId } from '@/lib/utils';
-import { isQuorumMet } from '@/utils/calculations';
 
-// GET /api/elections
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const status = searchParams.get('status');
+  try {
+    const { searchParams } = new URL(req.url);
+    const status = searchParams.get('status');
 
-  let query = supabase
-    .from('elections')
-    .select('*, positions:election_positions(*, candidates(*, member:members(full_name, member_number)))')
-    .order('created_at', { ascending: false });
+    const where: Record<string, unknown> = {};
+    if (status) where.status = status;
 
-  if (status) query = query.eq('status', status);
+    const data = await prisma.election.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        positions: {
+          include: {
+            candidates: {
+              include: {
+                member: { select: { fullName: true, memberNumber: true } },
+              },
+            },
+          },
+        },
+      },
+    });
 
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ data });
+    return NextResponse.json({ data });
+  } catch (err) {
+    console.error('Elections GET error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
 
-// POST /api/elections
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const parsed = createElectionSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.errors[0].message, details: parsed.error.errors }, { status: 400 });
+  try {
+    const body = await req.json();
 
-  const { data, error } = await supabase
-    .from('elections')
-    .insert({ ...parsed.data, id: generateId(), status: 'DRAFT', total_votes_cast: 0 })
-    .select()
-    .single();
+    const election = await prisma.election.create({
+      data: {
+        id: generateId(),
+        title: body.title,
+        type: body.type,
+        status: 'DRAFT',
+        description: body.description,
+        nominationStart: body.nominationStart ? new Date(body.nominationStart) : null,
+        nominationEnd: body.nominationEnd ? new Date(body.nominationEnd) : null,
+        votingStart: body.votingStart ? new Date(body.votingStart) : null,
+        votingEnd: body.votingEnd ? new Date(body.votingEnd) : null,
+        votingMethod: body.votingMethod ?? 'SECRET_BALLOT',
+        isAnonymous: body.isAnonymous ?? true,
+        allowProxy: body.allowProxy ?? false,
+        totalVotesCast: 0,
+        createdBy: body.createdBy ?? null,
+      },
+    });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ data }, { status: 201 });
+    return NextResponse.json({ data: election }, { status: 201 });
+  } catch (err) {
+    console.error('Elections POST error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }

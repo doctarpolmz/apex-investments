@@ -1,54 +1,64 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
-import { createMeetingSchema } from '@/lib/validators';
+import { prisma } from '@/lib/prisma';
 import { generateId } from '@/lib/utils';
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const status = searchParams.get('status');
-  const upcoming = searchParams.get('upcoming') === 'true';
+  try {
+    const { searchParams } = new URL(req.url);
+    const status = searchParams.get('status');
+    const upcoming = searchParams.get('upcoming') === 'true';
+    const now = new Date();
 
-  let query = supabase
-    .from('meetings')
-    .select('*, agendas(count), attendance(count)')
-    .order('scheduled_date', { ascending: upcoming });
+    const where: Record<string, unknown> = {};
+    if (status) where.status = status;
+    if (upcoming) {
+      where.status = 'SCHEDULED';
+      where.scheduledDate = { gte: now };
+    }
 
-  if (status) query = query.eq('status', status);
-  if (upcoming) query = query.gte('scheduled_date', new Date().toISOString());
+    const data = await prisma.meeting.findMany({
+      where,
+      orderBy: { scheduledDate: upcoming ? 'asc' : 'desc' },
+      take: upcoming ? 5 : 100,
+      include: {
+        _count: { select: { agendaItems: true, attendance: true } },
+      },
+    });
 
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ data });
+    return NextResponse.json({ data });
+  } catch (err) {
+    console.error('Meetings GET error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const { scheduledTime, ...rest } = body;
+  try {
+    const body = await req.json();
+    const { scheduledTime, ...rest } = body;
 
-  // Combine date and time
-  const scheduledDate = rest.scheduledDate && scheduledTime
-    ? new Date(`${rest.scheduledDate}T${scheduledTime}:00`).toISOString()
-    : rest.scheduledDate;
+    const scheduledDate = rest.scheduledDate && scheduledTime
+      ? new Date(`${rest.scheduledDate}T${scheduledTime}:00`)
+      : new Date(rest.scheduledDate);
 
-  const parsed = createMeetingSchema.safeParse({ ...rest, scheduledDate: rest.scheduledDate });
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+    const meeting = await prisma.meeting.create({
+      data: {
+        id: generateId(),
+        title: rest.title,
+        type: rest.type,
+        status: 'SCHEDULED',
+        scheduledDate,
+        venue: rest.venue,
+        virtualLink: rest.virtualLink,
+        isHybrid: rest.isHybrid ?? false,
+        committeeId: rest.committeeId ?? null,
+        createdBy: rest.createdBy ?? null,
+      },
+    });
 
-  const { data, error } = await supabase
-    .from('meetings')
-    .insert({
-      id: generateId(),
-      title: parsed.data.title,
-      type: parsed.data.type,
-      status: 'SCHEDULED',
-      scheduled_date: scheduledDate,
-      venue: parsed.data.venue,
-      virtual_link: parsed.data.virtualLink,
-      is_hybrid: parsed.data.isHybrid,
-      committee_id: parsed.data.committeeId,
-    })
-    .select()
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ data }, { status: 201 });
+    return NextResponse.json({ data: meeting }, { status: 201 });
+  } catch (err) {
+    console.error('Meetings POST error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }

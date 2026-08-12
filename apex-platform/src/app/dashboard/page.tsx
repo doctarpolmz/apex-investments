@@ -172,13 +172,13 @@ export default function DashboardPage() {
 
   // Portfolio allocation (would need investment breakdown data)
   const portfolioData = useMemo(() => {
-    // For now, using placeholder data - in production, aggregate by investment type
-    return investments
-      .reduce((acc: Record<string, number>, inv) => {
-        const category = inv.category || 'OTHER';
-        acc[category] = (acc[category] || 0) + (inv.amount || 0);
-        return acc;
-      }, {})
+    // Aggregate investments by category
+    const grouped = investments.reduce((acc: Record<string, number>, inv) => {
+      const category = inv.category || 'OTHER';
+      acc[category] = (acc[category] || 0) + (Number(inv.currentValue) || Number(inv.acquisitionCost) || 0);
+      return acc;
+    }, {});
+    return Object.entries(grouped)
       .map(([category, value]) => ({ category, value }))
       .sort((a, b) => b.value - a.value)
       .slice(0, 5);

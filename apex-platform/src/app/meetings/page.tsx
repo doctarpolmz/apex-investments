@@ -32,20 +32,22 @@ const TYPE_LABELS: Record<string, string> = {
 export default function MeetingsPage() {
   const [tab, setTab] = useState<'all' | 'upcoming' | 'completed'>('all');
   const { data: meetings = [], isLoading } = useMeetings();
+  const now = new Date();
 
-  const upcoming = useMemo(() => meetings
-    .filter((m: any) => m.status === 'SCHEDULED' || m.status === 'NOMINATED')
-    .sort((a: any, b: any) => new Date(a.scheduled_date).getTime() - new Date(b.scheduled_date).getTime()),
+  const upcomingMeetings = useMemo(() => meetings
+    .filter((m: any) => {
+      const d = new Date(m.scheduledDate ?? m.scheduled_date);
+      return (m.status === 'SCHEDULED') && d >= now;
+    })
+    .sort((a: any, b: any) => new Date(a.scheduledDate ?? a.scheduled_date).getTime() - new Date(b.scheduledDate ?? b.scheduled_date).getTime()),
     [meetings]
   );
 
   const filtered = useMemo(() => meetings.filter((m: any) => {
-    if (tab === 'upcoming') return m.status === 'SCHEDULED' || m.status === 'NOMINATED';
+    if (tab === 'upcoming') { const d = new Date(m.scheduledDate ?? m.scheduled_date); return m.status === 'SCHEDULED' && d >= now; }
     if (tab === 'completed') return m.status === 'COMPLETED';
     return true;
   }), [meetings, tab]);
-
-  const upcoming = MOCK_MEETINGS.filter(m => new Date(m.scheduledDate) >= now && m.status === 'SCHEDULED');
 
   return (
     <AppLayout>
@@ -66,32 +68,32 @@ export default function MeetingsPage() {
         </div>
 
         {/* Upcoming alert */}
-        {upcoming.length > 0 && (
+        {upcomingMeetings.length > 0 && (
           <div className="apex-card p-4 border-apex-gold/30 bg-apex-gold/5">
             <div className="flex items-start gap-3">
               <Calendar className="h-5 w-5 text-apex-gold flex-shrink-0 mt-0.5" />
               <div>
                 <div className="text-sm font-semibold text-apex-gold">Next Meeting</div>
-                <div className="text-sm font-medium mt-0.5">{upcoming[0].title}</div>
+                <div className="text-sm font-medium mt-0.5">{upcomingMeetings[0].title}</div>
                 <div className="flex flex-wrap gap-3 mt-2 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Clock className="h-3 w-3" />
-                    {formatDateTime(upcoming[0].scheduled_date)}
+                    {formatDateTime((upcomingMeetings[0] as any).scheduledDate ?? (upcomingMeetings[0] as any).scheduled_date)}
                   </span>
-                  {upcoming[0].venue && (
+                  {(upcomingMeetings[0] as any).venue && (
                     <span className="flex items-center gap-1">
                       <MapPin className="h-3 w-3" />
-                      {upcoming[0].venue}
+                      {(upcomingMeetings[0] as any).venue}
                     </span>
                   )}
-                  {upcoming[0].is_hybrid && (
+                  {((upcomingMeetings[0] as any).isHybrid || (upcomingMeetings[0] as any).is_hybrid) && (
                     <span className="flex items-center gap-1 text-blue-500">
                       <Video className="h-3 w-3" /> Hybrid (in-person + online)
                     </span>
                   )}
                 </div>
               </div>
-              <Link href={`/meetings/${upcoming[0].id}`} className="ml-auto">
+              <Link href={`/meetings/${upcomingMeetings[0].id}`} className="ml-auto">
                 <span className="flex items-center gap-1 text-xs text-apex-gold hover:underline whitespace-nowrap cursor-pointer">
                   View Details <ChevronRight className="h-3.5 w-3.5" />
                 </span>
@@ -104,7 +106,7 @@ export default function MeetingsPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
             { label: 'Total Meetings', value: meetings.length, color: 'text-foreground' },
-            { label: 'Upcoming', value: upcoming.length, color: 'text-apex-gold' },
+            { label: 'Upcoming', value: upcomingMeetings.length, color: 'text-apex-gold' },
             { label: 'Completed', value: meetings.filter((m: any) => m.status === 'COMPLETED').length, color: 'text-emerald-500' },
             { label: 'Avg Attendance', value: meetings.length > 0 ? Math.round(meetings.filter((m: any) => m.attendance_count).reduce((sum: number, m: any) => sum + (m.attendance_count ?? 0), 0) / meetings.filter((m: any) => m.attendance_count).length) + '%' : '0%', color: 'text-blue-500' },
           ].map(s => (
@@ -133,30 +135,31 @@ export default function MeetingsPage() {
 
         {/* Meetings list */}
         <div className="space-y-4">
-          {filtered.map(meeting => {
-            const isUpcoming = new Date(meeting.scheduledDate) >= now && meeting.status === 'SCHEDULED';
+          {filtered.map((meeting: any) => {
+            const meetDate = new Date(meeting.scheduledDate ?? meeting.scheduled_date ?? new Date());
+            const isUpcoming = meetDate >= now && meeting.status === 'SCHEDULED';
             return (
               <div key={meeting.id} className={cn('apex-card p-5 hover:shadow-md transition-shadow', isUpcoming && 'border-apex-gold/20')}>
                 <div className="flex items-start gap-4">
                   <div className="flex-shrink-0 text-center">
                     <div className="text-lg font-bold text-apex-gold leading-none">
-                      {new Date(meeting.scheduledDate).getDate()}
+                      {meetDate.getDate()}
                     </div>
                     <div className="text-[10px] text-muted-foreground uppercase">
-                      {new Date(meeting.scheduledDate).toLocaleDateString('en-UG', { month: 'short' })}
+                      {meetDate.toLocaleDateString('en-UG', { month: 'short' })}
                     </div>
                     <div className="text-[10px] text-muted-foreground">
-                      {new Date(meeting.scheduledDate).getFullYear()}
+                      {meetDate.getFullYear()}
                     </div>
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <h3 className="font-semibold text-sm">{meeting.title}</h3>
-                      <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', MEETING_TYPE_COLORS[meeting.type])}>
-                        {TYPE_LABELS[meeting.type]}
+                      <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', MEETING_TYPE_COLORS[meeting.type] ?? 'bg-muted text-muted-foreground')}>
+                        {TYPE_LABELS[meeting.type] ?? meeting.type}
                       </span>
-                      {meeting.isHybrid && (
+                      {(meeting.isHybrid || meeting.is_hybrid) && (
                         <span className="text-[10px] text-blue-500 flex items-center gap-1">
                           <Video className="h-3 w-3" /> Hybrid
                         </span>
@@ -166,7 +169,7 @@ export default function MeetingsPage() {
                     <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <Clock className="h-3 w-3" />
-                        {new Date(meeting.scheduledDate).toLocaleTimeString('en-UG', { hour: '2-digit', minute: '2-digit' })}
+                        {meetDate.toLocaleTimeString('en-UG', { hour: '2-digit', minute: '2-digit' })}
                       </span>
                       {meeting.venue && (
                         <span className="flex items-center gap-1">
@@ -174,10 +177,10 @@ export default function MeetingsPage() {
                           {meeting.venue}
                         </span>
                       )}
-                      {meeting.attendanceCount !== undefined && meeting.attendanceCount > 0 && (
+                      {(meeting.attendanceCount ?? meeting.attendance_count ?? 0) > 0 && (
                         <span className="flex items-center gap-1">
                           <Users className="h-3 w-3" />
-                          {meeting.attendanceCount} attended
+                          {meeting.attendanceCount ?? meeting.attendance_count} attended
                         </span>
                       )}
                     </div>

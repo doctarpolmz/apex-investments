@@ -1,185 +1,194 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
-import { recordContributionSchema, navRecordSchema, createPenaltySchema } from '@/lib/validators';
-import {
-  calculateNAV, calculateUnitValue, calculateUnitsFromContribution,
-  calculateLatePenalty, getCurrentPeriod,
-} from '@/utils/calculations';
+import { prisma } from '@/lib/prisma';
+import { calculateNAV, calculateUnitValue, calculateUnitsFromContribution, getCurrentPeriod } from '@/utils/calculations';
 import { generateId } from '@/lib/utils';
 
-// ── Handler Dispatcher ────────────────────────────────────────
-export async function POST(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const action = searchParams.get('action');
-  
-  switch (action) {
-    case 'contribution':
-      return handleContribution(req);
-    case 'nav':
-      return handleNav(req);
-    case 'penalty':
-      return handlePenalty(req);
-    default:
-      return NextResponse.json({ error: 'Invalid action. Use ?action=contribution|nav|penalty' }, { status: 400 });
-  }
-}
-
-// ── Contributions ─────────────────────────────────────────────
-async function handleContribution(req: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
-    const body = await req.json();
-    const parsed = recordContributionSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+    const { searchParams } = new URL(req.url);
+    const type = searchParams.get('type') ?? 'summary';
+    const memberId = searchParams.get('memberId');
+    const period = searchParams.get('period');
+    const status = searchParams.get('status');
 
-    // Get latest NAV for unit calculation
-    const { data: latestNav } = await supabase
-      .from('nav_records')
-      .select('unit_value')
-      .order('record_date', { ascending: false })
-      .limit(1)
-      .single();
-
-    const unitValue = latestNav?.unit_value ?? 100000;
-    const unitsAllocated = calculateUnitsFromContribution(parsed.data.amount, unitValue);
-
-    // Check for existing contribution this period to flag duplicates
-    if (parsed.data.period) {
-      const { count } = await supabase
-        .from('contributions')
-        .select('*', { count: 'exact', head: true })
-        .eq('member_id', parsed.data.memberId)
-        .eq('period', parsed.data.period)
-        .eq('type', 'MONTHLY')
-        .eq('status', 'CONFIRMED');
-
-      if ((count ?? 0) > 0) {
-        return NextResponse.json({ error: 'Contribution already confirmed for this period' }, { status: 409 });
-      }
+    if (type === 'nav') {
+      const data = await prisma.navRecord.findMany({ orderBy: { recordDate: 'desc' } });
+      return NextResponse.json({ data });
     }
 
-    const { data, error } = await supabase
-      .from('contributions')
-      .insert({
-        id: generateId(),
-        member_id: parsed.data.memberId,
-        type: parsed.data.type,
-        amount: parsed.data.amount,
-        period: parsed.data.period,
-        payment_date: parsed.data.paymentDate,
-        status: 'CONFIRMED',
-        payment_method: parsed.data.paymentMethod,
-        reference: parsed.data.reference,
-        bank_ref: parsed.data.bankRef,
-        notes: parsed.data.notes,
-        units_allocated: unitsAllocated,
-        unit_value_at_time: unitValue,
-      })
-      .select()
-      .single();
+    if (type === 'contributions') {
+      const where: Record<string, unknown> = {};
+      if (memberId) where.memberId = memberId;
+      if (period) where.period = period;
+      if (status) where.status = status;
+      const data = await prisma.contribution.findMany({
+        where, orderBy: { createdAt: 'desc' },
+        include: { member: { select: { fullName: true, memberNumber: true } } },
+      });
+      return NextResponse.json({ data });
+    }
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (type === 'penalties') {
+      const where: Record<string, unknown> = {};
+      if (memberId) where.memberId = memberId;
+      if (status) where.status = status;
+      const data = await prisma.penalty.findMany({
+        where, orderBy: { createdAt: 'desc' },
+        include: { member: { select: { fullName: true, memberNumber: true } } },
+      });
+      return NextResponse.json({ data });
+    }
 
-    // Update member units
-    await supabase.rpc('add_member_units', {
-      p_member_id: parsed.data.memberId,
-      p_units: unitsAllocated,
+    if (type === 'transactions') {
+      const data = await prisma.transaction.findMany({
+        orderBy: { createdAt: 'desc' }, take: 100,
+      });
+      return NextResponse.json({ data });
+    }
+
+    if (type === 'accounts') {
+      const data = await prisma.bankAccount.findMany({ orderBy: { isPrimary: 'desc' } });
+      return NextResponse.json({ data });
+    }
+
+    if (type === 'dividends') {
+      const data = await prisma.dividend.findMany({ orderBy: { declaredDate: 'desc' } });
+      return NextResponse.json({ data });
+    }
+
+    if (type === 'units') {
+      const data = await prisma.unitHolding.findMany({
+        include: { member: { select: { fullName: true, memberNumber: true, status: true } } },
+        orderBy: { units: 'desc' },
+      });
+      return NextResponse.json({ data });
+    }
+
+    // Default: summary
+    const currentPeriod = getCurrentPeriod();
+    const [navRec, contribs, penalties, units] = await Promise.all([
+      prisma.navRecord.findFirst({ orderBy: { recordDate: 'desc' } }),
+      prisma.contribution.findMany({ where: { period: currentPeriod, status: 'CONFIRMED' } }),
+      prisma.penalty.findMany({ where: { status: 'OUTSTANDING' } }),
+      prisma.unitHolding.findMany(),
+    ]);
+
+    const monthlyTotal = contribs.reduce((s, c) => s + Number(c.amount), 0);
+    const penaltyTotal = penalties.reduce((s, p) => s + Number(p.amount), 0);
+    const totalUnits = units.reduce((s, u) => s + u.units, 0);
+
+    return NextResponse.json({
+      data: {
+        totalNAV: Number(navRec?.totalNav ?? 0),
+        unitValue: Number(navRec?.unitValue ?? 100000),
+        totalUnits: Number(navRec?.totalUnitsIssued ?? totalUnits),
+        monthlyContributions: monthlyTotal,
+        outstandingPenalties: penaltyTotal,
+        currentPeriod,
+      },
     });
-
-    return NextResponse.json({ data, unitsAllocated }, { status: 201 });
   } catch (err) {
-    console.error('Contribution error:', err);
-    return NextResponse.json({ error: 'Failed to record contribution' }, { status: 500 });
+    console.error('Finance GET error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
-// ── NAV Records ───────────────────────────────────────────────
-async function handleNav(req: NextRequest) {
+export async function POST(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url);
+    const action = searchParams.get('action');
     const body = await req.json();
-    const parsed = navRecordSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
 
-    const totalNav = calculateNAV({
-      bankBalance: parsed.data.totalBankBalance,
-      sovereignBondValue: parsed.data.sovereignBondValue,
-      propertyValue: parsed.data.propertyValue,
-      otherAssets: parsed.data.otherAssetValue,
-      totalLiabilities: parsed.data.totalLiabilities,
-    });
+    if (action === 'contribution') {
+      const latestNav = await prisma.navRecord.findFirst({ orderBy: { recordDate: 'desc' } });
+      const unitValue = Number(latestNav?.unitValue ?? 100000);
+      const unitsAllocated = calculateUnitsFromContribution(body.amount, unitValue);
 
-    const unitValue = calculateUnitValue(totalNav, parsed.data.totalUnitsIssued);
+      const contribution = await prisma.contribution.create({
+        data: {
+          id: generateId(),
+          memberId: body.memberId,
+          type: body.type,
+          amount: body.amount,
+          currency: 'UGX',
+          period: body.period ?? (body.type === 'MONTHLY' ? getCurrentPeriod() : null),
+          paymentDate: body.paymentDate ? new Date(body.paymentDate) : new Date(),
+          status: 'CONFIRMED',
+          paymentMethod: body.paymentMethod,
+          reference: body.reference,
+          notes: body.notes,
+          unitsAllocated,
+          unitValueAtTime: unitValue,
+        },
+      });
 
-    const { data, error } = await supabase
-      .from('nav_records')
-      .insert({ ...parsed.data, total_nav: totalNav, unit_value: unitValue })
-      .select()
-      .single();
+      // Upsert unit holding
+      const existing = await prisma.unitHolding.findFirst({ where: { memberId: body.memberId } });
+      if (existing) {
+        await prisma.unitHolding.update({
+          where: { id: existing.id },
+          data: { units: { increment: unitsAllocated } },
+        });
+      } else {
+        await prisma.unitHolding.create({
+          data: { id: generateId(), memberId: body.memberId, units: unitsAllocated },
+        });
+      }
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-    return NextResponse.json({ data, totalNav, unitValue }, { status: 201 });
+      return NextResponse.json({ data: contribution, unitsAllocated }, { status: 201 });
+    }
+
+    if (action === 'nav') {
+      const totalNav = calculateNAV({
+        bankBalance: body.totalBankBalance,
+        sovereignBondValue: body.sovereignBondValue ?? 0,
+        propertyValue: body.propertyValue ?? 0,
+        otherAssets: body.otherAssetValue ?? 0,
+        totalLiabilities: body.totalLiabilities ?? 0,
+      });
+      const unitValue = calculateUnitValue(totalNav, body.totalUnitsIssued);
+
+      const record = await prisma.navRecord.create({
+        data: {
+          id: generateId(),
+          recordDate: new Date(body.recordDate ?? new Date()),
+          quarter: body.quarter,
+          totalBankBalance: body.totalBankBalance,
+          sovereignBondValue: body.sovereignBondValue ?? 0,
+          propertyValue: body.propertyValue ?? 0,
+          otherAssetValue: body.otherAssetValue ?? 0,
+          totalLiabilities: body.totalLiabilities ?? 0,
+          totalNav,
+          totalUnitsIssued: body.totalUnitsIssued,
+          unitValue,
+          calculatedBy: body.calculatedBy,
+          notes: body.notes,
+        },
+      });
+
+      return NextResponse.json({ data: record, totalNav, unitValue }, { status: 201 });
+    }
+
+    if (action === 'penalty') {
+      const penalty = await prisma.penalty.create({
+        data: {
+          id: generateId(),
+          memberId: body.memberId,
+          type: body.type,
+          amount: body.amount,
+          currency: 'UGX',
+          reason: body.reason,
+          period: body.period,
+          status: 'OUTSTANDING',
+          dueDate: body.dueDate ? new Date(body.dueDate) : null,
+        },
+      });
+      return NextResponse.json({ data: penalty }, { status: 201 });
+    }
+
+    return NextResponse.json({ error: 'Invalid action. Use ?action=contribution|nav|penalty' }, { status: 400 });
   } catch (err) {
-    console.error('NAV error:', err);
-    return NextResponse.json({ error: 'Failed to record NAV' }, { status: 500 });
+    console.error('Finance POST error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
-
-// ── Penalties ─────────────────────────────────────────────────
-async function handlePenalty(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const parsed = createPenaltySchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
-
-    const { data, error } = await supabase
-      .from('penalties')
-      .insert({ ...parsed.data, id: generateId(), status: 'OUTSTANDING' })
-      .select()
-      .single();
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-    return NextResponse.json({ data }, { status: 201 });
-  } catch (err) {
-    console.error('Penalty error:', err);
-    return NextResponse.json({ error: 'Failed to create penalty' }, { status: 500 });
-  }
-}
-
-// ── Auto-generate monthly penalties ───────────────────────────
-export async function generateMonthlyPenalties() {
-  const period = getCurrentPeriod();
-
-  // Find members who haven't paid this month
-  const { data: members } = await supabase
-    .from('members')
-    .select('id')
-    .eq('status', 'ACTIVE');
-
-  const { data: paidThisMonth } = await supabase
-    .from('contributions')
-    .select('member_id')
-    .eq('period', period)
-    .eq('type', 'MONTHLY')
-    .eq('status', 'CONFIRMED');
-
-  const paidIds = new Set(paidThisMonth?.map(c => c.member_id) ?? []);
-  const defaulters = members?.filter(m => !paidIds.has(m.id)) ?? [];
-
-  const penaltyAmount = calculateLatePenalty(100000); // 10% of monthly contribution
-
-  const penalties = defaulters.map(m => ({
-    id: generateId(),
-    member_id: m.id,
-    type: 'LATE_PAYMENT',
-    amount: penaltyAmount,
-    reason: `Late payment penalty for ${period}`,
-    period,
-    status: 'OUTSTANDING',
-  }));
-
-  if (penalties.length > 0) {
-    await supabase.from('penalties').insert(penalties);
-  }
-
-  return { generated: penalties.length };
-}
-

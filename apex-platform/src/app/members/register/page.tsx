@@ -5,7 +5,6 @@ import { UserPlus, Save, ArrowLeft, Upload, AlertCircle, CheckCircle } from 'luc
 import { cn } from '@/lib/utils';
 import { isValidEmail, isValidPhone, generateId } from '@/lib/utils';
 import { generateMemberNumber, MONTHLY_CONTRIBUTION, REGISTRATION_FEE } from '@/utils/calculations';
-import { getOfflineDB } from '@/lib/offline/db';
 import { toast } from 'sonner';
 import type { Member } from '@/types';
 
@@ -68,53 +67,42 @@ export default function RegisterMemberPage() {
     if (!validateStep()) return;
     setLoading(true);
     try {
-      const db = getOfflineDB();
-      const count = await db.members.count();
-      const memberNumber = generateMemberNumber(count + 1);
-
-      const newMember: Member = {
-        id: generateId(),
-        memberNumber,
-        fullName: form.fullName,
-        email: form.email,
-        phone: form.phone || undefined,
-        whatsapp: form.whatsapp || undefined,
-        nin: form.nin || undefined,
-        tin: form.tin || undefined,
-        passportNumber: form.passportNumber || undefined,
-        occupation: form.occupation || undefined,
-        employer: form.employer || undefined,
-        address: form.address || undefined,
-        district: form.district || undefined,
-        memberCategory: form.memberCategory as Member['memberCategory'],
-        status: 'PROBATIONARY',
-        joinDate: new Date().toISOString().split('T')[0],
-        probationEndDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        goodStanding: false,
-        votingRightsActive: false,
-        canHoldOffice: false,
-        sponsorId: form.sponsorId || undefined,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      await db.members.add(newMember);
-
-      // Queue for sync
-      await db.addToQueue({
-        id: generateId(),
-        action: 'INSERT',
-        entityType: 'Member',
-        entityId: newMember.id,
-        payload: newMember as unknown as Record<string, unknown>,
-        timestamp: new Date().toISOString(),
-        status: 'PENDING',
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch('/api/members', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          fullName: form.fullName,
+          email: form.email,
+          phone: form.phone || undefined,
+          whatsapp: form.whatsapp || undefined,
+          nin: form.nin || undefined,
+          tin: form.tin || undefined,
+          passportNumber: form.passportNumber || undefined,
+          occupation: form.occupation || undefined,
+          employer: form.employer || undefined,
+          address: form.address || undefined,
+          district: form.district || undefined,
+          lc1Area: form.lc1Area || undefined,
+          memberCategory: form.memberCategory,
+          sponsorId: form.sponsorId || undefined,
+          notes: undefined,
+        }),
       });
 
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error ?? 'Registration failed');
+      }
+
+      const { data } = await res.json();
       setSuccess(true);
-      toast.success(`Member ${memberNumber} registered successfully`);
-    } catch (err) {
-      toast.error('Registration failed. Please try again.');
+      toast.success(`Member ${data.memberNumber} registered successfully`);
+    } catch (err: any) {
+      toast.error(err.message ?? 'Registration failed. Please try again.');
       console.error(err);
     } finally {
       setLoading(false);

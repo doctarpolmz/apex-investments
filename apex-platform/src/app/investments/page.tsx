@@ -41,11 +41,11 @@ export default function InvestmentsPage() {
     value: i.current_value ?? 0,
   })), [investments]);
 
-  const filtered = MOCK_INVESTMENTS.filter(i =>
+  const filtered = investments.filter((i: any) =>
     !filter || i.category === filter
   );
 
-  const categories = [...new Set(MOCK_INVESTMENTS.map(i => i.category))];
+  const categories = [...new Set(investments.map((i: any) => i.category as string))];
 
   const STATUS_ICON: Record<string, React.ElementType> = {
     TREASURY_BOND: Landmark,
@@ -200,10 +200,12 @@ export default function InvestmentsPage() {
 
         {/* Investment cards */}
         <div className="grid lg:grid-cols-2 gap-4">
-          {filtered.map(inv => {
+          {filtered.map((inv: any) => {
             const Icon = STATUS_ICON[inv.category] ?? TrendingUp;
-            const roi = calculateROI(inv.currentValue ?? inv.acquisitionCost, inv.acquisitionCost);
-            const gain = (inv.currentValue ?? inv.acquisitionCost) - inv.acquisitionCost;
+            const currentVal = inv.currentValue ?? inv.current_value ?? inv.acquisitionCost ?? inv.acquisition_cost ?? 0;
+            const acqCost = inv.acquisitionCost ?? inv.acquisition_cost ?? 0;
+            const roi = calculateROI(currentVal, acqCost);
+            const acqDate = inv.acquisitionDate ?? inv.acquisition_date ?? '';
             return (
               <div key={inv.id} className="apex-card p-5 hover:shadow-md transition-shadow">
                 <div className="flex items-start gap-4">
@@ -231,11 +233,11 @@ export default function InvestmentsPage() {
                 <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t">
                   <div>
                     <div className="text-[10px] text-muted-foreground">Invested</div>
-                    <div className="text-sm font-bold">{formatCompactCurrency(inv.acquisitionCost)}</div>
+                    <div className="text-sm font-bold">{formatCompactCurrency(acqCost)}</div>
                   </div>
                   <div>
                     <div className="text-[10px] text-muted-foreground">Current Value</div>
-                    <div className="text-sm font-bold text-apex-gold">{formatCompactCurrency(inv.currentValue ?? 0)}</div>
+                    <div className="text-sm font-bold text-apex-gold">{formatCompactCurrency(currentVal)}</div>
                   </div>
                   <div>
                     <div className="text-[10px] text-muted-foreground">ROI</div>
@@ -248,7 +250,7 @@ export default function InvestmentsPage() {
 
                 <div className="flex items-center justify-between mt-3">
                   <span className="text-xs text-muted-foreground">
-                    Acquired {formatDate(inv.acquisitionDate)} · {inv.navAllocation?.toFixed(1)}% of NAV
+                    Acquired {acqDate ? formatDate(acqDate) : '—'} · {(inv.navAllocation ?? inv.nav_allocation ?? 0)?.toFixed(1)}% of NAV
                   </span>
                   <Link href={`/investments/${inv.id}`}>
                     <span className="flex items-center gap-1 text-xs text-muted-foreground hover:text-apex-gold transition-colors cursor-pointer">

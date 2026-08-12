@@ -60,10 +60,10 @@ export default function ElectionsPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Total Elections', value: MOCK_ELECTIONS.length, color: 'text-foreground' },
-            { label: 'Active / Open', value: MOCK_ELECTIONS.filter(e => e.status === 'VOTING_OPEN').length, color: 'text-emerald-500' },
-            { label: 'Votes Cast', value: MOCK_ELECTIONS.reduce((s, e) => s + e.totalVotesCast, 0), color: 'text-apex-gold' },
-            { label: 'Quorum Met', value: MOCK_ELECTIONS.filter(e => e.quorumMet).length, color: 'text-blue-500' },
+            { label: 'Total Elections', value: elections.length, color: 'text-foreground' },
+            { label: 'Active / Open', value: elections.filter((e: any) => e.status === 'VOTING_OPEN').length, color: 'text-emerald-500' },
+            { label: 'Votes Cast', value: elections.reduce((s: number, e: any) => s + (e.totalVotesCast ?? 0), 0), color: 'text-apex-gold' },
+            { label: 'Quorum Met', value: elections.filter((e: any) => e.quorumMet).length, color: 'text-blue-500' },
           ].map(s => (
             <div key={s.label} className="apex-card p-4 text-center">
               <div className={cn('text-2xl font-bold', s.color)}>{s.value}</div>
@@ -73,8 +73,8 @@ export default function ElectionsPage() {
         </div>
 
         {/* Active vote alert */}
-        {MOCK_ELECTIONS.some(e => e.status === 'VOTING_OPEN') && (
-          <Link href="/elections/1">
+        {elections.some((e: any) => e.status === 'VOTING_OPEN') && (
+          <Link href={`/elections/${elections.find((e: any) => e.status === 'VOTING_OPEN')?.id ?? ''}`}>
             <div className="flex items-center gap-3 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors cursor-pointer">
               <Activity className="h-5 w-5 text-emerald-500 animate-pulse flex-shrink-0" />
               <div className="flex-1">

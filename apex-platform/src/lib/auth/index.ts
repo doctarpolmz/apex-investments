@@ -1,5 +1,17 @@
 import type { AuthUser, UserRole } from '@/types';
+import { signOutFromSupabase } from './supabase-auth';
 
+/**
+ * Sign out the current user — clears local token
+ */
+export async function signOut(): Promise<void> {
+  await signOutFromSupabase();
+}
+
+/**
+ * Re-export auth helpers for convenience
+ */
+export { signInWithSupabaseAuth, fetchAppUserFromSession } from './supabase-auth';
 /**
  * Role-based Permission System
  * Defines which permissions are granted to each user role.

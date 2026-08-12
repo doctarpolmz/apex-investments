@@ -286,3 +286,10 @@ export function aggregateMemberFinancials(data: {
     outstandingPenalties, totalPenaltiesPaid, currentValue,
   };
 }
+
+/**
+ * Generate a member number from a sequence (e.g. AIS-0001)
+ */
+export function generateMemberNumber(sequence: number): string {
+  return `AIS-${String(sequence).padStart(4, '0')}`;
+}

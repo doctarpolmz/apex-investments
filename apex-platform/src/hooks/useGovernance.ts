@@ -1,21 +1,16 @@
 'use client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/lib/supabase/client';
-import { generateId } from '@/lib/utils';
 import { toast } from 'sonner';
 
 export function useCommittees() {
   return useQuery({
     queryKey: ['committees'],
     queryFn: async () => {
-      const { data } = await supabase
-        .from('committees')
-        .select('*, memberships:committee_memberships(*, member:members(full_name, member_number))')
-        .eq('is_active', true)
-        .order('name');
-      return data ?? [];
+      const res = await fetch('/api/governance?type=committees');
+      if (!res.ok) return [];
+      return (await res.json()).data ?? [];
     },
-    staleTime: 300_000, // committees rarely change
+    staleTime: 300_000,
   });
 }
 
@@ -23,10 +18,10 @@ export function useResolutions(meetingId?: string) {
   return useQuery({
     queryKey: ['resolutions', meetingId],
     queryFn: async () => {
-      let query = supabase.from('resolutions').select('*').order('created_at', { ascending: false });
-      if (meetingId) query = query.eq('meeting_id', meetingId);
-      const { data } = await query;
-      return data ?? [];
+      const q = meetingId ? `?meetingId=${meetingId}` : '';
+      const res = await fetch(`/api/governance?type=resolutions${meetingId ? `&meetingId=${meetingId}` : ''}`);
+      if (!res.ok) return [];
+      return (await res.json()).data ?? [];
     },
   });
 }
@@ -38,12 +33,13 @@ export function useCreateResolution() {
       title: string; description: string; type: string;
       meetingId?: string; proposedBy?: string; secondedBy?: string;
     }) => {
-      const { data: resolution, error } = await supabase
-        .from('resolutions')
-        .insert({ ...data, id: generateId(), status: 'PROPOSED', votes_for: 0, votes_against: 0, votes_abstain: 0 })
-        .select().single();
-      if (error) throw new Error(error.message);
-      return resolution;
+      const res = await fetch('/api/governance?type=resolutions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Failed');
+      return (await res.json()).data;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['resolutions'] });
@@ -58,10 +54,13 @@ export function useUpdateResolutionResult() {
     mutationFn: async (data: {
       id: string; votesFor: number; votesAgainst: number; votesAbstain: number; result?: string;
     }) => {
-      const status = data.votesFor > data.votesAgainst ? 'PASSED' : 'FAILED';
-      await supabase.from('resolutions')
-        .update({ votes_for: data.votesFor, votes_against: data.votesAgainst, votes_abstain: data.votesAbstain, status, result: data.result })
-        .eq('id', data.id);
+      const res = await fetch(`/api/governance?type=resolution-result&id=${data.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Failed');
+      return (await res.json()).data;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['resolutions'] });
@@ -70,7 +69,6 @@ export function useUpdateResolutionResult() {
   });
 }
 
-// Constitutional provisions tracking
 export function useConstitutionalProvisions() {
   return useQuery({
     queryKey: ['constitution'],

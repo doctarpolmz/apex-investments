@@ -1,52 +1,104 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
-import { updateMemberSchema } from '@/lib/validators';
+import { prisma } from '@/lib/prisma';
 
-// GET /api/members/[id]
-export async function GET(_: NextRequest, { params }: { params: { id: string } }) {
-  const { data, error } = await supabase
-    .from('members')
-    .select(`
-      *,
-      kyc:member_kyc(*),
-      unit_holding:units(*),
-      contributions(id, type, amount, period, status, payment_date),
-      penalties(id, type, amount, status, reason),
-      sponsor:members!sponsor_id(id, full_name, member_number)
-    `)
-    .eq('id', params.id)
-    .single();
+export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const member = await prisma.member.findFirst({
+      where: { OR: [{ id: params.id }, { memberNumber: params.id }] },
+      include: {
+        contributions: { orderBy: { createdAt: 'desc' }, take: 24 },
+        penalties: { orderBy: { createdAt: 'desc' } },
+        unitHoldings: true,
+        kyc: true,
+      },
+    });
+    if (!member) return NextResponse.json({ error: 'Member not found' }, { status: 404 });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 404 });
-  return NextResponse.json({ data });
-}
+    const totalContributed = member.contributions
+      .filter(c => c.status === 'CONFIRMED')
+      .reduce((s, c) => s + Number(c.amount), 0);
+    const outstandingPenalties = member.penalties
+      .filter(p => p.status === 'OUTSTANDING')
+      .reduce((s, p) => s + Number(p.amount), 0);
+    const totalUnits = member.unitHoldings.reduce((s, u) => s + u.units, 0);
 
-// PUT /api/members/[id]
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
-  const body = await req.json();
-  const parsed = updateMemberSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+    return NextResponse.json({
+      data: {
+        ...member,
+        totalContributed,
+        outstandingPenalties,
+        totalUnits,
+        kycStatus: member.kyc?.status ?? 'NOT_SUBMITTED',
+      }
+    });
+  } catch (err) {
+    console.error('Member GET error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-
-  const { data, error } = await supabase
-    .from('members')
-    .update({ ...parsed.data, updated_at: new Date().toISOString() })
-    .eq('id', params.id)
-    .select()
-    .single();
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ data });
 }
 
-// DELETE /api/members/[id] — soft delete (set to WITHDRAWN)
-export async function DELETE(_: NextRequest, { params }: { params: { id: string } }) {
-  const { error } = await supabase
-    .from('members')
-    .update({ status: 'WITHDRAWN', exit_date: new Date().toISOString().split('T')[0] })
-    .eq('id', params.id);
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const body = await req.json();
+    const { action, ...data } = body;
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ message: 'Member withdrawn' });
+    if (action === 'suspend') {
+      const member = await prisma.member.update({
+        where: { id: params.id },
+        data: { status: 'SUSPENDED', goodStanding: false, votingRightsActive: false },
+      });
+      return NextResponse.json({ data: member });
+    }
+
+    if (action === 'activate') {
+      const member = await prisma.member.update({
+        where: { id: params.id },
+        data: { status: 'ACTIVE', goodStanding: true, votingRightsActive: true },
+      });
+      return NextResponse.json({ data: member });
+    }
+
+    if (action === 'approve-probation') {
+      const member = await prisma.member.update({
+        where: { id: params.id },
+        data: {
+          status: 'ACTIVE',
+          memberCategory: 'ACTIVE',
+          goodStanding: true,
+          votingRightsActive: true,
+          canHoldOffice: true,
+        },
+      });
+      return NextResponse.json({ data: member });
+    }
+
+    // General update
+    const allowed = ['fullName','email','phone','whatsapp','occupation','employer',
+      'address','district','lc1Area','nin','tin','passportNumber','notes'];
+    const updateData: Record<string, unknown> = {};
+    for (const key of allowed) {
+      if (data[key] !== undefined) updateData[key] = data[key];
+    }
+
+    const member = await prisma.member.update({
+      where: { id: params.id },
+      data: updateData,
+    });
+    return NextResponse.json({ data: member });
+  } catch (err) {
+    console.error('Member PATCH error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    await prisma.member.update({
+      where: { id: params.id },
+      data: { status: 'EXPELLED' },
+    });
+    return NextResponse.json({ message: 'Member expelled' });
+  } catch (err) {
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }

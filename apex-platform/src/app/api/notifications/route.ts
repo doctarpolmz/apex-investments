@@ -1,83 +1,43 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
-import { z } from 'zod';
+import { prisma } from '@/lib/prisma';
 import { generateId } from '@/lib/utils';
 
-const sendSchema = z.object({
-  userIds: z.array(z.string().uuid()).min(1),
-  type: z.string(),
-  title: z.string(),
-  message: z.string(),
-  channels: z.array(z.string()).default(['PUSH']),
-  data: z.record(z.unknown()).optional(),
-});
-
-// GET /api/notifications — user's notifications
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const userId = searchParams.get('userId');
-  const unreadOnly = searchParams.get('unread') === 'true';
+  try {
+    const { searchParams } = new URL(req.url);
+    const userId = searchParams.get('userId');
+    if (!userId) return NextResponse.json({ data: [] });
 
-  if (!userId) return NextResponse.json({ error: 'userId required' }, { status: 400 });
-
-  let query = supabase
-    .from('notifications')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(50);
-
-  if (unreadOnly) query = query.eq('is_read', false);
-
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-
-  const unreadCount = (data ?? []).filter((n: { is_read: boolean }) => !n.is_read).length;
-  return NextResponse.json({ data, unreadCount });
+    const data = await prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return NextResponse.json({ data });
+  } catch (err) {
+    console.error('Notifications GET error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
 }
 
-// POST /api/notifications — send notification
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const parsed = sendSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+  try {
+    const body = await req.json();
+    const inserts = (body.userIds as string[]).map((userId: string) => ({
+      id: generateId(),
+      userId,
+      type: body.type,
+      title: body.title,
+      message: body.message,
+      data: body.data ?? null,
+      isRead: false,
+      channels: body.channels ?? ['PUSH'],
+    }));
 
-  const notifications = parsed.data.userIds.map(userId => ({
-    id: generateId(),
-    user_id: userId,
-    type: parsed.data.type,
-    title: parsed.data.title,
-    message: parsed.data.message,
-    channels: parsed.data.channels,
-    data: parsed.data.data,
-    is_read: false,
-    created_at: new Date().toISOString(),
-  }));
-
-  const { error } = await supabase.from('notifications').insert(notifications);
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-
-  return NextResponse.json({ sent: notifications.length, ids: notifications.map(n => n.id) }, { status: 201 });
-}
-
-// PATCH /api/notifications — mark as read
-export async function PATCH(req: NextRequest) {
-  const body = await req.json();
-  const { ids, userId, markAll } = body;
-
-  if (markAll && userId) {
-    await supabase.from('notifications')
-      .update({ is_read: true, read_at: new Date().toISOString() })
-      .eq('user_id', userId);
-    return NextResponse.json({ updated: 'all' });
+    await prisma.notification.createMany({ data: inserts });
+    return NextResponse.json({ count: inserts.length }, { status: 201 });
+  } catch (err) {
+    console.error('Notifications POST error:', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-
-  if (ids?.length) {
-    await supabase.from('notifications')
-      .update({ is_read: true, read_at: new Date().toISOString() })
-      .in('id', ids);
-    return NextResponse.json({ updated: ids.length });
-  }
-
-  return NextResponse.json({ error: 'Provide ids or markAll=true with userId' }, { status: 400 });
 }

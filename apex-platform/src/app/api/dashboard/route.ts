@@ -1,64 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase/client';
-import type { DashboardMetrics } from '@/types';
+import { prisma } from '@/lib/prisma';
 import { getCurrentPeriod } from '@/utils/calculations';
+import type { DashboardMetrics } from '@/types';
 
-/**
- * GET /api/dashboard
- * Fetch aggregated dashboard metrics from real data
- */
 export async function GET(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization');
-    if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const currentPeriod = getCurrentPeriod();
+    const now = new Date();
 
-    const token = authHeader.slice(7);
-    const { data: userData, error: userError } = await supabase.auth.getUser(token);
-    
-    if (userError || !userData.user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    // Fetch all required data in parallel
     const [
-      { data: members = [], count: memberCount },
-      { data: navData },
-      { data: contributions = [] },
-      { data: penalties = [] },
-      { data: investments = [] },
-      { data: meetings = [] },
-      { data: elections = [] },
+      totalMembers,
+      activeMembers,
+      navRec,
+      navHistory,
+      contributions,
+      penalties,
+      pendingProposals,
+      upcomingMeetings,
+      openElections,
     ] = await Promise.all([
-      supabase.from('members').select('*', { count: 'exact' }),
-      supabase.from('nav_records').select('*').order('record_date', { ascending: false }).limit(1).single(),
-      supabase.from('contributions').select('*').eq('period', getCurrentPeriod()),
-      supabase.from('penalties').select('*').in('status', ['PENDING', 'APPLIED']),
-      supabase.from('investments').select('*').in('status', ['PROPOSED', 'PENDING_APPROVAL']),
-      supabase.from('meetings').select('*').gt('scheduled_date', new Date().toISOString()),
-      supabase.from('elections').select('*').in('status', ['OPEN', 'VOTING']),
+      prisma.member.count(),
+      prisma.member.count({ where: { status: 'ACTIVE' } }),
+      prisma.navRecord.findFirst({ orderBy: { recordDate: 'desc' } }),
+      prisma.navRecord.findMany({ orderBy: { recordDate: 'desc' }, take: 6 }),
+      prisma.contribution.findMany({ where: { period: currentPeriod, status: 'CONFIRMED' } }),
+      prisma.penalty.findMany({ where: { status: 'OUTSTANDING' } }),
+      prisma.investmentProposal.count({ where: { status: { in: ['SUBMITTED', 'UNDER_TECHNICAL_SCREENING', 'UNDER_DUE_DILIGENCE', 'PENDING_VOTE'] } } }),
+      prisma.meeting.count({ where: { status: 'SCHEDULED', scheduledDate: { gte: now } } }),
+      prisma.election.count({ where: { status: { in: ['VOTING_OPEN', 'NOMINATIONS_OPEN'] } } }),
     ]);
 
-    // Calculate metrics
-    const activeMembers = (members as any[]).filter((m: any) => m.status === 'ACTIVE').length;
-    const totalMembers = memberCount ?? members.length;
-    const totalNAV = (navData as any)?.total_value ?? 0;
-    const currentUnitValue = (navData as any)?.unit_value ?? 100000;
-    const totalUnitsIssued = (navData as any)?.total_units ?? 0;
+    const totalNAV = Number(navRec?.totalNav ?? 0);
+    const currentUnitValue = Number(navRec?.unitValue ?? 100000);
+    const totalUnitsIssued = Number(navRec?.totalUnitsIssued ?? 0);
+    const totalContributionsThisMonth = contributions.reduce((s, c) => s + Number(c.amount), 0);
+    const pendingPenalties = penalties.reduce((s, p) => s + Number(p.amount), 0);
 
-    const thisMonthContribs = (contributions as any[])
-      .filter(c => c.payment_date && new Date(c.payment_date).getMonth() === new Date().getMonth())
-      .reduce((sum, c) => sum + (c.amount || 0), 0);
-
-    const pendingPenalties = (penalties as any[]).reduce((sum, p) => sum + (p.amount || 0), 0);
-    const pendingInvestmentProposals = (investments as any[]).length;
-    const upcomingMeetings = (meetings as any[]).length;
-    const openElections = (elections as any[]).length;
-
-    // Calculate growth rates (would need historical data in production)
     let portfolioGrowth = 0;
-    let membershipGrowth = 0;
+    if (navHistory.length >= 2) {
+      const current = Number(navHistory[0]?.totalNav ?? 0);
+      const previous = Number(navHistory[navHistory.length - 1]?.totalNav ?? 0);
+      portfolioGrowth = previous > 0 ? ((current - previous) / previous) * 100 : 0;
+    }
 
     const metrics: DashboardMetrics = {
       totalMembers,
@@ -66,18 +49,24 @@ export async function GET(req: NextRequest) {
       totalNAV,
       totalUnitsIssued,
       currentUnitValue,
-      totalContributionsThisMonth: thisMonthContribs,
+      totalContributionsThisMonth,
       pendingPenalties,
-      pendingInvestmentProposals,
+      pendingInvestmentProposals: pendingProposals,
       upcomingMeetings,
       openElections,
       portfolioGrowth,
-      membershipGrowth,
+      membershipGrowth: 0,
     };
 
-    return NextResponse.json({ data: metrics });
+    const navTrend = navHistory.slice(0, 5).reverse().map(n => ({
+      month: new Date(n.recordDate).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+      nav: Number(n.totalNav),
+      unitValue: Number(n.unitValue),
+    }));
+
+    return NextResponse.json({ data: metrics, navTrend });
   } catch (err) {
-    console.error('Dashboard metrics error:', err);
+    console.error('Dashboard error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -12,49 +12,86 @@ import { formatDate, formatCurrency, formatCompactCurrency, memberStatusLabel } 
 import { StatusBadge, ConfirmDialog } from '@/components/shared';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { toast } from 'sonner';
-import {
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
-} from 'recharts';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
-// Mock member data — in prod fetched from API
-const MOCK_MEMBER = {
-  id: '1', memberNumber: 'AIS-0001', fullName: 'David Kamya', email: 'dkamya@apex.ug',
-  phone: '+256700000001', whatsapp: '+256700000001', occupation: 'Civil Engineer',
-  employer: 'Uganda National Roads Authority', address: '12 Ntinda View Close',
-  district: 'Kampala', lc1Area: 'Ntinda', nin: 'CM9XXXXXXXXXXXXXXXXXXX',
-  tin: '1000000001', memberCategory: 'FOUNDING', status: 'ACTIVE',
-  joinDate: '2026-01-15', probationEndDate: '2026-04-15', goodStanding: true,
-  votingRightsActive: true, canHoldOffice: true, kycStatus: 'VERIFIED',
-  totalUnits: 52, totalContributed: 5200000, outstandingPenalties: 0,
-};
-
-const MOCK_CONTRIBUTIONS = [
-  { id: '1', period: '2026-05', amount: 100000, status: 'CONFIRMED', paymentDate: '2026-05-02' },
-  { id: '2', period: '2026-04', amount: 100000, status: 'CONFIRMED', paymentDate: '2026-04-03' },
-  { id: '3', period: '2026-03', amount: 100000, status: 'CONFIRMED', paymentDate: '2026-03-05' },
-  { id: '4', period: '2026-02', amount: 100000, status: 'CONFIRMED', paymentDate: '2026-02-04' },
-  { id: '5', period: '2026-01', amount: 200000, status: 'CONFIRMED', paymentDate: '2026-01-20', type: 'REGISTRATION_FEE' },
-];
-
-const CONTRIBUTION_TREND = [
-  { month: 'Jan', amount: 200000 },
-  { month: 'Feb', amount: 100000 },
-  { month: 'Mar', amount: 100000 },
-  { month: 'Apr', amount: 100000 },
-  { month: 'May', amount: 100000 },
-];
+function useMemberDetail(id: string) {
+  return useQuery({
+    queryKey: ['member-detail', id],
+    queryFn: async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch(`/api/members/${id}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('Member not found');
+      return (await res.json()).data;
+    },
+    enabled: !!id,
+  });
+}
 
 export default function MemberDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const qc = useQueryClient();
+  const id = params.id as string;
   const [activeTab, setActiveTab] = useState<'overview' | 'finance' | 'documents' | 'history'>('overview');
   const [suspendOpen, setSuspendOpen] = useState(false);
-  const member = MOCK_MEMBER;
 
-  const handleSuspend = () => {
-    toast.success(`${member.fullName} has been suspended`);
-    setSuspendOpen(false);
-  };
+  const { data: member, isLoading } = useMemberDetail(id);
+
+  const suspendMutation = useMutation({
+    mutationFn: async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch(`/api/members/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ action: 'suspend' }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['member-detail', id] });
+      toast.success(`${member?.fullName} has been suspended`);
+      setSuspendOpen(false);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const activateMutation = useMutation({
+    mutationFn: async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch(`/api/members/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ action: 'activate' }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['member-detail', id] });
+      toast.success(`${member?.fullName} reactivated`);
+    },
+  });
+
+  const approveProbationMutation = useMutation({
+    mutationFn: async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch(`/api/members/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ action: 'approve-probation' }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['member-detail', id] });
+      toast.success('Member approved — status upgraded to Active');
+    },
+  });
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
@@ -62,6 +99,35 @@ export default function MemberDetailPage() {
     { id: 'documents', label: 'Documents' },
     { id: 'history', label: 'Activity History' },
   ] as const;
+
+  if (isLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-64">
+          <div className="h-8 w-8 border-2 border-apex-gold border-t-transparent rounded-full animate-spin" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (!member) {
+    return (
+      <AppLayout>
+        <div className="text-center py-16">
+          <h2 className="text-xl font-bold mb-2">Member not found</h2>
+          <button onClick={() => router.push('/members')} className="text-apex-gold hover:underline">
+            ← Back to Members
+          </button>
+        </div>
+      </AppLayout>
+    );
+  }
+
+  const contributions = member.contributions ?? [];
+  const contributionTrend = contributions.slice(0, 6).reverse().map((c: any) => ({
+    month: c.period ?? formatDate(c.createdAt),
+    amount: Number(c.amount),
+  }));
 
   return (
     <AppLayout>
@@ -75,7 +141,7 @@ export default function MemberDetailPage() {
             <button className="flex items-center gap-2 px-3 py-2 rounded-lg border text-sm hover:bg-muted">
               <Download className="h-4 w-4" /> Statement
             </button>
-            <Link href={`/members/${params.id}/edit`}>
+            <Link href={`/members/${id}/edit`}>
               <span className="flex items-center gap-2 px-3 py-2 rounded-lg border text-sm hover:bg-muted cursor-pointer">
                 <Edit className="h-4 w-4" /> Edit
               </span>
@@ -87,7 +153,7 @@ export default function MemberDetailPage() {
         <div className="apex-card p-6">
           <div className="flex flex-col sm:flex-row items-start gap-5">
             <div className="h-16 w-16 rounded-2xl bg-apex-gold/20 border-2 border-apex-gold/40 flex items-center justify-center flex-shrink-0">
-              <span className="text-apex-gold text-2xl font-black">{member.fullName.charAt(0)}</span>
+              <span className="text-apex-gold text-2xl font-black">{member.fullName?.charAt(0)}</span>
             </div>
             <div className="flex-1">
               <div className="flex flex-wrap items-center gap-3 mb-1">
@@ -96,21 +162,23 @@ export default function MemberDetailPage() {
                 <span className="font-mono text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded">{member.memberNumber}</span>
               </div>
               <div className="flex flex-wrap gap-4 text-sm text-muted-foreground mt-2">
-                <span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />{member.email}</span>
-                <span className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5" />{member.phone}</span>
-                <span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{member.district}</span>
-                <span className="flex items-center gap-1.5"><Briefcase className="h-3.5 w-3.5" />{member.occupation}</span>
+                {member.email && <span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />{member.email}</span>}
+                {member.phone && <span className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5" />{member.phone}</span>}
+                {member.district && <span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{member.district}</span>}
+                {member.occupation && <span className="flex items-center gap-1.5"><Briefcase className="h-3.5 w-3.5" />{member.occupation}</span>}
               </div>
               <div className="flex flex-wrap gap-2 mt-3">
-                <span className={cn('flex items-center gap-1 text-xs px-2 py-0.5 rounded-full', member.goodStanding ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500')}>
+                <span className={cn('flex items-center gap-1 text-xs px-2 py-0.5 rounded-full',
+                  member.goodStanding ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500')}>
                   {member.goodStanding ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
                   {member.goodStanding ? 'Good Standing' : 'Not in Good Standing'}
                 </span>
-                <span className={cn('flex items-center gap-1 text-xs px-2 py-0.5 rounded-full', member.votingRightsActive ? 'bg-blue-500/10 text-blue-500' : 'bg-muted text-muted-foreground')}>
+                <span className={cn('flex items-center gap-1 text-xs px-2 py-0.5 rounded-full',
+                  member.votingRightsActive ? 'bg-blue-500/10 text-blue-500' : 'bg-muted text-muted-foreground')}>
                   <CheckCircle className="h-3 w-3" />
                   {member.votingRightsActive ? 'Voting Rights Active' : 'No Voting Rights'}
                 </span>
-                <StatusBadge status={member.kycStatus} showIcon />
+                {member.kycStatus && <StatusBadge status={member.kycStatus} showIcon />}
               </div>
             </div>
             <div className="flex flex-col gap-2 flex-shrink-0">
@@ -120,16 +188,28 @@ export default function MemberDetailPage() {
                   <XCircle className="h-3.5 w-3.5" /> Suspend
                 </button>
               )}
+              {member.status === 'SUSPENDED' && (
+                <button onClick={() => activateMutation.mutate()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-emerald-500 border border-emerald-500/30 hover:bg-emerald-500/10">
+                  <CheckCircle className="h-3.5 w-3.5" /> Reactivate
+                </button>
+              )}
+              {member.status === 'PROBATIONARY' && (
+                <button onClick={() => approveProbationMutation.mutate()}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-apex-gold border border-apex-gold/30 hover:bg-apex-gold/10">
+                  <UserCheck className="h-3.5 w-3.5" /> Approve to Active
+                </button>
+              )}
             </div>
           </div>
 
           {/* Quick stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-5 pt-5 border-t">
             {[
-              { label: 'Units Held', value: `${member.totalUnits} units`, icon: Layers, color: 'text-apex-gold' },
-              { label: 'Total Contributed', value: formatCompactCurrency(member.totalContributed), icon: DollarSign, color: 'text-emerald-500' },
-              { label: 'Outstanding Penalties', value: formatCurrency(member.outstandingPenalties), icon: AlertTriangle, color: member.outstandingPenalties > 0 ? 'text-red-500' : 'text-muted-foreground' },
-              { label: 'Member Since', value: formatDate(member.joinDate), icon: Calendar, color: 'text-blue-500' },
+              { label: 'Units Held', value: `${member.totalUnits ?? 0} units`, icon: Layers, color: 'text-apex-gold' },
+              { label: 'Total Contributed', value: formatCompactCurrency(member.totalContributed ?? 0), icon: DollarSign, color: 'text-emerald-500' },
+              { label: 'Outstanding Penalties', value: formatCurrency(member.outstandingPenalties ?? 0), icon: AlertTriangle, color: (member.outstandingPenalties ?? 0) > 0 ? 'text-red-500' : 'text-muted-foreground' },
+              { label: 'Member Since', value: member.joinDate ? formatDate(member.joinDate) : '—', icon: Calendar, color: 'text-blue-500' },
             ].map(s => (
               <div key={s.label} className="text-center">
                 <s.icon className={cn('h-4 w-4 mx-auto mb-1', s.color)} />
@@ -158,9 +238,12 @@ export default function MemberDetailPage() {
               <h3 className="font-semibold">Personal Details</h3>
               {[
                 ['Full Name', member.fullName],
+                ['Email', member.email ?? '—'],
+                ['Phone', member.phone ?? '—'],
+                ['WhatsApp', member.whatsapp ?? '—'],
                 ['NIN', member.nin ?? '—'],
                 ['TIN', member.tin ?? '—'],
-                ['Category', member.memberCategory],
+                ['Passport', member.passportNumber ?? '—'],
                 ['Occupation', member.occupation ?? '—'],
                 ['Employer', member.employer ?? '—'],
                 ['Address', member.address ?? '—'],
@@ -169,7 +252,7 @@ export default function MemberDetailPage() {
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between py-1.5 border-b last:border-0 text-sm">
                   <span className="text-muted-foreground">{k}</span>
-                  <span className="font-medium">{v}</span>
+                  <span className="font-medium text-right max-w-[200px] truncate">{v}</span>
                 </div>
               ))}
             </div>
@@ -177,12 +260,14 @@ export default function MemberDetailPage() {
               <h3 className="font-semibold">Membership Details</h3>
               {[
                 ['Member Number', member.memberNumber],
-                ['Join Date', formatDate(member.joinDate)],
-                ['Probation Ended', member.probationEndDate ? formatDate(member.probationEndDate) : '—'],
+                ['Category', member.memberCategory],
+                ['Status', member.status],
+                ['Join Date', member.joinDate ? formatDate(member.joinDate) : '—'],
+                ['Probation End', member.probationEndDate ? formatDate(member.probationEndDate) : '—'],
                 ['Good Standing', member.goodStanding ? '✓ Yes' : '✗ No'],
                 ['Voting Rights', member.votingRightsActive ? 'Active' : 'Inactive'],
                 ['Can Hold Office', member.canHoldOffice ? 'Yes' : 'No'],
-                ['KYC Status', member.kycStatus],
+                ['KYC Status', member.kycStatus ?? 'NOT_SUBMITTED'],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between py-1.5 border-b last:border-0 text-sm">
                   <span className="text-muted-foreground">{k}</span>
@@ -198,10 +283,10 @@ export default function MemberDetailPage() {
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {[
-                { label: 'Units Held', value: `${member.totalUnits}`, sub: `${((member.totalUnits / 365) * 100).toFixed(2)}% ownership`, color: 'text-apex-gold' },
-                { label: 'Current Value', value: formatCompactCurrency(member.totalUnits * 100000), sub: 'At UGX 100,000/unit', color: 'text-emerald-500' },
-                { label: 'Total Contributed', value: formatCompactCurrency(member.totalContributed), sub: 'All time', color: 'text-blue-500' },
-                { label: 'Penalties', value: formatCurrency(member.outstandingPenalties), sub: 'Outstanding', color: member.outstandingPenalties > 0 ? 'text-red-500' : 'text-emerald-500' },
+                { label: 'Units Held', value: `${member.totalUnits ?? 0}`, sub: `at UGX 100,000/unit`, color: 'text-apex-gold' },
+                { label: 'Current Value', value: formatCompactCurrency((member.totalUnits ?? 0) * 100000), sub: 'Estimated value', color: 'text-emerald-500' },
+                { label: 'Total Contributed', value: formatCompactCurrency(member.totalContributed ?? 0), sub: 'All time confirmed', color: 'text-blue-500' },
+                { label: 'Penalties', value: formatCurrency(member.outstandingPenalties ?? 0), sub: 'Outstanding', color: (member.outstandingPenalties ?? 0) > 0 ? 'text-red-500' : 'text-emerald-500' },
               ].map(s => (
                 <div key={s.label} className="apex-card p-4 text-center">
                   <div className={cn('text-xl font-bold', s.color)}>{s.value}</div>
@@ -211,40 +296,47 @@ export default function MemberDetailPage() {
               ))}
             </div>
 
-            <div className="apex-card p-5">
-              <h3 className="font-semibold mb-4">Contribution History</h3>
-              <ResponsiveContainer width="100%" height={160}>
-                <AreaChart data={CONTRIBUTION_TREND}>
-                  <defs>
-                    <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#C9A84C" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#C9A84C" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" className="text-border" stroke="currentColor" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                  <YAxis tickFormatter={v => `${(v/1000).toFixed(0)}K`} tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(v: number) => formatCurrency(v)} />
-                  <Area type="monotone" dataKey="amount" stroke="#C9A84C" strokeWidth={2} fill="url(#cg)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            {contributionTrend.length > 0 && (
+              <div className="apex-card p-5">
+                <h3 className="font-semibold mb-4">Contribution Trend</h3>
+                <ResponsiveContainer width="100%" height={160}>
+                  <AreaChart data={contributionTrend}>
+                    <defs>
+                      <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#C9A84C" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#C9A84C" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" className="text-border" stroke="currentColor" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                    <YAxis tickFormatter={v => `${(v/1000).toFixed(0)}K`} tick={{ fontSize: 11 }} />
+                    <Tooltip formatter={(v: number) => formatCurrency(v)} />
+                    <Area type="monotone" dataKey="amount" stroke="#C9A84C" strokeWidth={2} fill="url(#cg)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
 
             <div className="apex-card overflow-hidden">
-              <div className="p-4 border-b font-semibold">Contribution Records</div>
-              <table className="apex-table">
-                <thead><tr><th>Period</th><th>Amount</th><th>Status</th><th>Payment Date</th></tr></thead>
-                <tbody>
-                  {MOCK_CONTRIBUTIONS.map(c => (
-                    <tr key={c.id}>
-                      <td className="text-sm">{c.period ?? 'Registration'}</td>
-                      <td className="font-medium">{formatCurrency(c.amount)}</td>
-                      <td><StatusBadge status={c.status} size="xs" /></td>
-                      <td className="text-sm text-muted-foreground">{c.paymentDate ? formatDate(c.paymentDate) : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="p-4 border-b font-semibold">Contribution Records ({contributions.length})</div>
+              {contributions.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground text-sm">No contributions recorded yet</div>
+              ) : (
+                <table className="apex-table">
+                  <thead><tr><th>Period</th><th>Type</th><th>Amount</th><th>Status</th><th>Payment Date</th></tr></thead>
+                  <tbody>
+                    {contributions.map((c: any) => (
+                      <tr key={c.id}>
+                        <td className="text-sm font-mono">{c.period ?? '—'}</td>
+                        <td className="text-xs text-muted-foreground">{c.type ?? 'MONTHLY'}</td>
+                        <td className="font-medium">{formatCurrency(Number(c.amount))}</td>
+                        <td><StatusBadge status={c.status} size="xs" /></td>
+                        <td className="text-sm text-muted-foreground">{c.paymentDate ? formatDate(c.paymentDate) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         )}
@@ -253,24 +345,29 @@ export default function MemberDetailPage() {
         {activeTab === 'documents' && (
           <div className="apex-card p-5">
             <h3 className="font-semibold mb-4">KYC & Member Documents</h3>
-            <div className="grid sm:grid-cols-2 gap-3">
-              {[
-                { name: 'National ID Scan', status: 'VERIFIED', icon: Shield },
-                { name: 'Signed Membership Agreement', status: 'VERIFIED', icon: FileText },
-                { name: 'Constitution Acknowledgment', status: 'VERIFIED', icon: FileText },
-                { name: 'Passport Photo', status: 'VERIFIED', icon: Users },
-                { name: 'Share Certificate AIS-0001', status: 'ACTIVE', icon: FileText },
-                { name: 'TIN Certificate', status: 'VERIFIED', icon: Shield },
-              ].map(doc => (
-                <div key={doc.name} className="flex items-center justify-between p-3 rounded-lg border hover:bg-muted/50">
-                  <div className="flex items-center gap-3">
-                    <doc.icon className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium">{doc.name}</span>
+            {(member.kyc) ? (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {[
+                  { name: 'National ID Scan', status: member.kyc.ninDoc ? 'VERIFIED' : 'PENDING' },
+                  { name: 'Passport Photo', status: member.kyc.photo ? 'VERIFIED' : 'PENDING' },
+                  { name: 'Signed Membership Agreement', status: member.kyc.signedAgreement ? 'VERIFIED' : 'PENDING' },
+                  { name: 'Constitution Acknowledgment', status: member.kyc.constitutionAck ? 'VERIFIED' : 'PENDING' },
+                ].map(doc => (
+                  <div key={doc.name} className="flex items-center justify-between p-3 rounded-lg border hover:bg-muted/50">
+                    <div className="flex items-center gap-3">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-sm font-medium">{doc.name}</span>
+                    </div>
+                    <StatusBadge status={doc.status} size="xs" />
                   </div>
-                  <StatusBadge status={doc.status} size="xs" />
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-8 text-muted-foreground text-sm">
+                <Shield className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                KYC not yet submitted for this member.
+              </div>
+            )}
           </div>
         )}
 
@@ -280,17 +377,19 @@ export default function MemberDetailPage() {
             <h3 className="font-semibold mb-4">Activity Timeline</h3>
             <div className="space-y-4">
               {[
-                { event: 'Member registered as Founding Member', date: '2026-01-15', type: 'join' },
-                { event: 'KYC documents verified', date: '2026-01-20', type: 'kyc' },
-                { event: 'Registration fee UGX 200,000 confirmed', date: '2026-01-20', type: 'payment' },
-                { event: 'Probation period ended — status upgraded to Active', date: '2026-04-15', type: 'status' },
-                { event: 'Voted in Q1 Investment Approval election', date: '2026-04-10', type: 'vote' },
-                { event: 'May 2026 contribution UGX 100,000 confirmed', date: '2026-05-02', type: 'payment' },
-              ].map((item, i) => (
-                <div key={i} className="timeline-item">
-                  <div className="timeline-dot" />
-                  <div className="text-sm font-medium">{item.event}</div>
-                  <div className="text-xs text-muted-foreground mt-0.5">{formatDate(item.date)}</div>
+                { event: `Member registered — ${member.memberCategory} member`, date: member.joinDate ?? member.createdAt },
+                member.probationEndDate && { event: 'Probation period ends', date: member.probationEndDate },
+                ...contributions.slice(0, 5).map((c: any) => ({
+                  event: `Contribution of ${formatCurrency(Number(c.amount))} (${c.period ?? c.type}) — ${c.status}`,
+                  date: c.paymentDate ?? c.createdAt,
+                })),
+              ].filter(Boolean).map((item: any, i: number) => (
+                <div key={i} className="flex gap-3">
+                  <div className="mt-1.5 h-2 w-2 rounded-full bg-apex-gold flex-shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium">{item.event}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5">{item.date ? formatDate(item.date) : '—'}</div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -301,8 +400,8 @@ export default function MemberDetailPage() {
       <ConfirmDialog
         open={suspendOpen}
         onClose={() => setSuspendOpen(false)}
-        onConfirm={handleSuspend}
-        title={`Suspend ${member.fullName}?`}
+        onConfirm={() => suspendMutation.mutate()}
+        title={`Suspend ${member?.fullName}?`}
         description="The member will lose voting rights and access to the platform. This action should be reviewed by the Disciplinary Committee."
         confirmLabel="Suspend Member"
         variant="danger"

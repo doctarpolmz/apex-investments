@@ -4,15 +4,29 @@ import { useState } from 'react';
 import {
   ArrowLeft, TrendingUp, MapPin, DollarSign, BarChart3,
   FileText, CheckCircle, XCircle, Clock, AlertTriangle,
-  Download, Vote, Shield, Users, ChevronRight
+  Download, Shield, Users, ChevronRight
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { formatDate, formatCompactCurrency, formatPercent, investmentCategoryLabel, categoryColor } from '@/utils/formatters';
 import { StatusBadge, ConfirmDialog } from '@/components/shared';
 import { toast } from 'sonner';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-const MOCK_PROPOSAL = {
+function useProposalDetail(id: string) {
+  return useQuery({
+    queryKey: ['proposal-detail', id],
+    queryFn: async () => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch(`/api/investments/${id}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('Proposal not found');
+      return (await res.json()).data;
+    },
+    enabled: !!id,
+  });
+}
   id: '3', proposalNumber: 'AIS-INV-003',
   title: 'Kyebando Residential Complex',
   category: 'REAL_ESTATE_URBAN',
@@ -58,16 +72,65 @@ const PIPELINE: { key: string; label: string }[] = [
 ];
 
 export default function ProposalDetailPage() {
+  const params = useParams();
   const router = useRouter();
+  const qc = useQueryClient();
+  const id = params.id as string;
   const [tab, setTab] = useState<'overview' | 'due-diligence' | 'documents' | 'vote'>('overview');
   const [approveOpen, setApproveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
 
-  const proposal = MOCK_PROPOSAL;
-  const currentStageIndex = PIPELINE.findIndex(s => s.key === proposal.status);
-  const catColor = categoryColor(proposal.category);
+  const { data: proposal, isLoading } = useProposalDetail(id);
+
+  const advanceMutation = useMutation({
+    mutationFn: async (newStatus: string) => {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('apex_token') : null;
+      const res = await fetch(`/api/investments/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ action: 'advance-status', status: newStatus }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error ?? 'Failed');
+      return res.json();
+    },
+    onSuccess: (_, status) => {
+      qc.invalidateQueries({ queryKey: ['proposal-detail', id] });
+      qc.invalidateQueries({ queryKey: ['investment-proposals'] });
+      toast.success(`Proposal status updated to ${status.replace(/_/g, ' ')}`);
+      setApproveOpen(false);
+      setRejectOpen(false);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   const tabs = ['overview', 'due-diligence', 'documents', 'vote'] as const;
+
+  if (isLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-64">
+          <div className="h-8 w-8 border-2 border-apex-gold border-t-transparent rounded-full animate-spin" />
+        </div>
+      </AppLayout>
+    );
+  }
+
+  if (!proposal) {
+    return (
+      <AppLayout>
+        <div className="text-center py-16">
+          <h2 className="text-xl font-bold mb-2">Proposal not found</h2>
+          <button onClick={() => router.push('/investments/proposals')} className="text-apex-gold hover:underline">← Back to Proposals</button>
+        </div>
+      </AppLayout>
+    );
+  }
+
+  const currentStageIndex = PIPELINE.findIndex(s => s.key === proposal.status);
+  const catColor = categoryColor(proposal.category ?? 'OTHER');
+  const dueDiligence = proposal.dueDiligenceReport ?? proposal.dueDiligence;
+  const documents = proposal.documents ?? [];
+  const proposedByName = proposal.member?.fullName ?? proposal.proposedBy ?? '—';
 
   return (
     <AppLayout>
@@ -103,7 +166,7 @@ export default function ProposalDetailPage() {
                 <h1 className="text-xl font-bold">{proposal.title}</h1>
                 <div className="flex flex-wrap gap-3 text-sm text-muted-foreground mt-1">
                   <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{proposal.location}</span>
-                  <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />Proposed by {proposal.proposedBy}</span>
+                  <span className="flex items-center gap-1"><Users className="h-3.5 w-3.5" />Proposed by {proposedByName}</span>
                   <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />Submitted {formatDate(proposal.submittedAt)}</span>
                 </div>
               </div>
@@ -223,7 +286,7 @@ export default function ProposalDetailPage() {
         )}
 
         {/* Due Diligence Tab */}
-        {tab === 'due-diligence' && proposal.dueDiligence && (
+        {tab === 'due-diligence' && dueDiligence && (
           <div className="space-y-4">
             <div className={cn('apex-card p-5 border-2',
               proposal.dueDiligence.recommendation === 'PROCEED_WITH_CONDITIONS'
