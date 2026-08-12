@@ -1,115 +1,70 @@
 /**
- * Supabase Authentication Utility
- * Uses Supabase Auth as the single source of truth for login.
- * Syncs authenticated users to the app database via /api/auth/sync-supabase-user.
+ * Local JWT authentication — replaces Supabase Auth.
+ * Calls /api/auth/login which validates against MySQL via Prisma.
  */
 
-import { supabase } from '@/lib/supabase/client';
-import type { LoginCredentials, AuthUser } from '@/types';
+import type { AuthUser } from '@/types';
 
-export type SupabaseAuthResponse = {
+export type LocalAuthResponse = {
   user: AuthUser;
   token: string;
-  error?: string;
 };
-
-async function syncUserWithAppDatabase(
-  supabaseUserId: string,
-  email: string,
-  accessToken: string
-): Promise<SupabaseAuthResponse> {
-  const response = await fetch('/api/auth/sync-supabase-user', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ supabaseUserId, email, accessToken }),
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    const message = errorData.error || `Login sync failed (${response.status})`;
-    throw new Error(message);
-  }
-
-  return response.json();
-}
 
 export async function signInWithSupabaseAuth(
   email: string,
   password: string
-): Promise<SupabaseAuthResponse> {
-  console.log('🔐 Attempting Supabase Auth login for:', email);
-
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
+): Promise<LocalAuthResponse> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
   });
 
-  if (error) {
-    const errorMessage = error.message || 'Authentication failed';
-    console.error('❌ Supabase Auth error:', {
-      message: errorMessage,
-      status: error.status,
-      name: error.name,
-    });
-    throw new Error(errorMessage);
+  const data = await res.json();
+
+  if (!res.ok) {
+    throw new Error(data.error || 'Login failed');
   }
 
-  const session = data.session;
-  if (!session || !session.user) {
-    console.error('❌ Supabase Auth: No session returned after login');
-    throw new Error('Login failed: no session created');
-  }
-
-  console.log('✅ Supabase Auth success, syncing user...');
-  return syncUserWithAppDatabase(session.user.id, session.user.email ?? '', session.access_token);
+  return data as LocalAuthResponse;
 }
 
-export async function fetchAppUserFromSession(): Promise<SupabaseAuthResponse | null> {
-  try {
-    const { data, error } = await supabase.auth.getSession();
-    if (error || !data.session || !data.session.user?.email) {
-      return null;
-    }
+export async function fetchAppUserFromSession(): Promise<LocalAuthResponse | null> {
+  if (typeof window === 'undefined') return null;
+  const token = localStorage.getItem('apex_token');
+  if (!token) return null;
 
-    const session = data.session;
-    return syncUserWithAppDatabase(
-      session.user.id,
-      session.user.email,
-      session.access_token
-    );
-  } catch (err) {
-    console.error('❌ Failed to fetch current Supabase session:', err);
+  try {
+    const res = await fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return { user: data.user, token };
+  } catch {
     return null;
+  }
+}
+
+export async function signOutFromSupabase(): Promise<void> {
+  if (typeof window !== 'undefined') {
+    localStorage.removeItem('apex_token');
   }
 }
 
 export async function getSupabaseSession() {
-  try {
-    const { data } = await supabase.auth.getSession();
-    return data.session;
-  } catch (err) {
-    console.error('Error getting Supabase session:', err);
-    return null;
-  }
-}
-
-export async function signOutFromSupabase() {
-  console.log('🔓 Signing out from Supabase Auth...');
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    console.error('❌ Supabase sign-out error:', error.message);
-    throw new Error(error.message);
-  }
-  console.log('✅ Signed out successfully');
+  return null;
 }
 
 export async function validateSupabaseToken(token: string): Promise<any> {
   try {
-    const { data, error } = await supabase.auth.getUser(token);
-    if (error) throw new Error(error.message);
+    const res = await fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
     return data.user;
-  } catch (err) {
-    console.error('❌ Token validation failed:', err);
+  } catch {
     return null;
   }
 }

@@ -44,3 +44,8 @@ next-env.d.ts
 
 # Uploads (local dev)
 public/uploads/
+
+# Environment files — never commit these
+.env
+.env.local
+.env.*.local

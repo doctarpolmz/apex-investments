@@ -5,7 +5,6 @@ const nextConfig = {
   images: {
     unoptimized: process.env.ELECTRON === 'true',
     remotePatterns: [
-      { protocol: 'https', hostname: '*.supabase.co' },
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },
     ],
   },
@@ -13,8 +12,10 @@ const nextConfig = {
     NEXT_PUBLIC_APP_VERSION: '1.0.0',
     NEXT_PUBLIC_APP_NAME: 'Apex Investment Syndicate Platform',
   },
-  webpack: (config) => {
+  webpack: (config, { dev }) => {
     config.resolve.fallback = { fs: false, net: false, tls: false };
+    // Disable filesystem cache in dev to prevent corruption on Windows
+    if (dev) config.cache = false;
     return config;
   },
 };

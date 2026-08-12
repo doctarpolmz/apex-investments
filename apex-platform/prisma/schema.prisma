@@ -6,7 +6,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -310,7 +310,7 @@ model Meeting {
   committee       Committee?    @relation(fields: [committeeId], references: [id])
   agendaItems     AgendaItem[]
   minutesUrl      String?
-  minutesContent  String?
+  minutesContent  String?          @db.Text
   quorumAchieved  Boolean?
   quorumCount     Int?
   quorumPercent   Float?
@@ -424,7 +424,7 @@ model Election {
   isAnonymous       Boolean        @default(true)
   allowProxy        Boolean        @default(false)
   electoralOfficer  String?
-  observerIds       String[]
+  observerIds       Json             @default("[]")
   totalVotesCast    Int            @default(0)
   quorumMet         Boolean?
   result            String?
@@ -494,7 +494,7 @@ model CandidateNomination {
   member         Member           @relation("NominatedMember", fields: [memberId], references: [id])
   nominatorId    String?
   nominator      Member?          @relation("Nominator", fields: [nominatorId], references: [id])
-  manifesto      String?
+  manifesto      String?          @db.Text
   manifestoUrl   String?
   photoUrl       String?
   status         NominationStatus @default(PENDING)
@@ -887,7 +887,7 @@ model DueDiligenceReport {
   financialStatementsUrl String?
   riskScore         Int?
   recommendation    String?
-  findings          String?
+  findings          String?          @db.Text
   conductedBy       String?
   conductedAt       DateTime?
   reviewedBy        String?
@@ -989,7 +989,7 @@ model DisciplinaryCase {
   member         Member   @relation(fields: [memberId], references: [id])
   complainantId  String?
   allegation     String
-  details        String?
+  details        String?          @db.Text
   status         String   @default("COMPLAINT_RECEIVED")
   hearingDate    DateTime?
   determination  String?
@@ -1023,7 +1023,7 @@ model Document {
   parent      Document?    @relation("DocumentVersions", fields: [parentId], references: [id])
   versions    Document[]   @relation("DocumentVersions")
   isPublic    Boolean      @default(false)
-  tags        String[]
+  tags        Json     @default("[]")
   uploadedBy  String?
   uploader    User?        @relation(fields: [uploadedBy], references: [id])
   approvedBy  String?
@@ -1089,7 +1089,7 @@ model Notification {
   data        Json?
   isRead      Boolean            @default(false)
   readAt      DateTime?
-  channels    String[]           // EMAIL, SMS, PUSH, WHATSAPP
+  channels    Json     @default("[]") // EMAIL, SMS, PUSH, WHATSAPP
   sentAt      DateTime?
   createdAt   DateTime           @default(now())
 
@@ -1125,7 +1125,7 @@ model SyncLog {
   conflicts   Int      @default(0)
   startedAt   DateTime @default(now())
   completedAt DateTime?
-  errorLog    String?
+  errorLog    String?          @db.Text
 
   @@map("sync_logs")
 }
